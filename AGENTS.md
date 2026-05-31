@@ -47,9 +47,10 @@ printable-calendar-generator/
     app.js               # Calendar/holiday/teaching-week engine, rendering, UI, PDF export
     tests.html           # Browser-based assertion suite for pure helpers
     tests.js
+    sw.js                # Tombstone: unregisters the removed PWA's leftover service worker in old browsers, then self-retires. Not a real service worker — delete once clients have migrated.
     vendor/
       jspdf.umd.min.js   # Bundled jsPDF 2.5.1 — no CDN dependency
-  Original Sample month/      # Reference printed sample PDF
+  sample/                     # Reference printed sample PDF
   worker/                     # OPTIONAL Cloudflare Worker powering Publish/Live share
     share.js                  #   ~70 lines — GET/PUT calendar JSON in Workers KV
     wrangler.toml.example     #   rename + edit, then `wrangler deploy`
@@ -345,6 +346,12 @@ area (no internal dividers, full-width writing lines per row, a faint
 The application is a single static site in `docs/`. It uses jsPDF — bundled in
 `docs/vendor/` — to produce the downloadable PDF. There is no build step and nothing to
 install.
+
+It is intentionally **not** a PWA. An earlier installable PWA / Android wrapper was
+removed; do not re-add a web app manifest or a registering service worker. The lone
+`docs/sw.js` is a temporary *tombstone* that unregisters the old worker from browsers
+that still have it (see the file's header comment), and can be deleted once those
+clients have cycled through.
 
 `app.js` holds everything: holiday calculations, teaching-week numbering, the layout
 maths, rendering, the UI, browser-stored saved calendars and date groups, share/publish
