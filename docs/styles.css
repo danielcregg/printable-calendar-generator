@@ -307,10 +307,17 @@ button:focus-visible {
 .month-nav select {
   width: auto;
   min-width: 116px;
+  /* Without a cap, width:auto sizes the box to the WIDEST option ("Year on 1
+     page (landscape)"), leaving a short selection like "June" stranded in a
+     needlessly wide box. Cap it so the month names fit and only the rare
+     year-overview options truncate — the open dropdown still shows them in
+     full. (Phones tighten this further to 132px in the max-width:640px block.) */
+  max-width: 160px;
   font-size: var(--text-sm);
   font-weight: 600;
   padding: 6px 32px 6px 12px;
   text-align: center;
+  text-overflow: ellipsis;
 }
 
 /* --- Icon buttons (hamburger, drawer close) ----------------------------- */
@@ -771,17 +778,21 @@ button:focus-visible {
      100 %+ zoom (canvas shrinks via the height-derived constraint, row
      does not), so Print ended up past the canvas right edge. */
   width: min(100%, var(--cal-max-w), calc((100dvh - var(--topbar-h) - var(--chrome-reserve)) * 1.4143));
-  position: relative;
-  display: flex;
-  justify-content: center;
+  /* Three tracks: a left spacer, the month-nav, and the FAB strip. The two 1fr
+     side tracks balance so the nav stays centred under the calendar, and because
+     the nav and the strip live in separate grid tracks they can't overlap.
+     (The strip used to be position:absolute and painted on top of a too-wide
+     month-nav on narrow viewports.) */
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
+  gap: var(--space-2);
   min-height: 40px;
 }
+.month-nav { grid-column: 2; }
 .stage-actions {
-  position: absolute;
-  right: 0;
-  top: 50%;
-  transform: translateY(-50%);
+  grid-column: 3;
+  justify-self: end;
   display: flex;
   gap: var(--space-2);
 }
@@ -1160,8 +1171,8 @@ canvas {
   /* Stack the bottom row vertically on phones: month-nav on top, the five
      FABs centred below it, instead of trying to fit them side-by-side
      (which left them overlapping the month picker on narrow viewports). */
-  .stage-bottom-row { flex-direction: column; gap: var(--space-3); }
-  .stage-actions { position: static; transform: none; }
+  /* Stack vertically on phones — overrides the desktop 3-column grid. */
+  .stage-bottom-row { display: flex; flex-direction: column; gap: var(--space-3); }
   /* Push the calendar + controls into the bottom half of the screen so
      every cell is thumb-reachable. justify-content: center on the parent
      puts the canvas at vertical middle — fine on tablets, but on phones
