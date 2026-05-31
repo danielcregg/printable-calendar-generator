@@ -28,10 +28,37 @@ look at the commit just before the cleanup commit.
 If you reinstate it, consider expanding the parser to handle weekly and
 monthly RRULEs and EXDATE — the original only handled `FREQ=YEARLY`.
 
+## Custom mobile year/month picker — tried, reverted
+
+A custom-styled bottom-anchored picker dialog briefly replaced the
+native `<select>` dropdowns on mobile, intended to keep the dropdown
+sheet inside the thumb-reachable zone. Reverted at the user's request
+in favour of the OS-native picker. If you reach for it again, the
+removed code is in git history under commits before the revert (search
+for `picker-trigger`, `picker-dialog`, `openPicker` in app.js).
+
+## Peek-carousel and vertical swipe — discussed, not built
+
+Considered showing a slice of the previous/next months at the canvas
+edges to make the swipe gesture more discoverable, plus vertical swipe
+to change year. Both were declined:
+
+- **Peek carousel**: needs 3 simultaneous canvases (prev/current/next)
+  and 3 month renders per state change; on phones the peek width eats
+  into the already-small main canvas. The slide animation we already
+  have does the discovery work for the cost of zero extra geometry.
+- **Vertical swipe for year**: conflicts with `touch-action: pan-y`
+  page scroll. Year change is ~12× rarer than month change, and the
+  long-press-‹/› fast-cycle already covers "I need to move several
+  months forward".
+
+If either feature gets greenlit later, the slide-animation code at
+`animateMonthSlide` is the natural starting point.
+
 ## Other parked ideas
 
 - More country holiday providers (Scotland/NI split, US, etc).
 - Sunday-start week option.
-- Portrait orientation.
 - Different paper sizes (Letter, A3).
 - Localising weekday/month labels for languages other than English/Gaeilge.
+- `.ics` file import (see above).

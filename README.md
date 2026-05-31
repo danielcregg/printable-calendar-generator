@@ -18,9 +18,12 @@ The default design is intentionally simple, black and white, and easy to write o
 - Irish public/bank holidays plus Good Friday and Easter Sunday support
 - Optional teaching-week numbering (W1–W13 per semester) with an editable schedule
 - Optional **recurring** custom dates (e.g. `every 2 weeks`, `weekly x 10`, `yearly`, `birthday`)
-- Per-date label colours, plus opt-in shading themes
+- Per-date label colours plus a shading-intensity slider for the chosen tint
 - Irish and UK bank-holiday calculators
 - Saved calendars and reusable date groups, stored in your browser
+- **Year on 1 page** mode — landscape or portrait — for a year-at-a-glance poster
+- **Year as 12 pages** — the classic flip-each-month wall calendar
+- Mobile-friendly: swipe left/right on the calendar to change month, long-press ‹/› to fast-cycle, the day editor zooms out of the cell you tapped
 
 ## Using it
 

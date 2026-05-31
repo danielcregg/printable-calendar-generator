@@ -215,6 +215,74 @@ week schedule** panel exposes four auto-filled but editable dates — each semes
 Week 1 start and break start — for years whose schedule differs, plus a button to reset
 them to the automatic values.
 
+## Year-at-a-glance modes
+
+The Month dropdown carries three "whole year" options below December:
+
+- **Year on 1 page (landscape)** — `value="overview-landscape"` — A4 landscape
+  with 12 mini-month cells in a 4×3 grid, big year stamp at top.
+- **Year on 1 page (portrait)** — `value="overview-portrait"` — A4 portrait,
+  3×4 grid. Preview canvas flips its bitmap to 794×1123 + `.portrait` CSS
+  class so the on-screen preview matches the printed aspect.
+- **Year as 12 pages** — `value="all"` — kept for users who want the
+  traditional wall-calendar flow (one full-detail month per page).
+
+Renderers live alongside `drawCalendar` / `drawPdfMonth`:
+- `drawYearOverviewCanvas` + `drawMiniMonthCanvas`
+- `drawYearOverviewPdf`    + `drawMiniMonthPdf`
+- `yearOverviewLayout(orientation)` returns shared layout maths so the two
+  paths can't drift.
+
+Mini-month cells show: month name (bold, 10–11 pt), MTWTFSS weekday header,
+weekend-column shading, day numbers in their grid positions. Holidays are
+coloured red. Custom-date labels are intentionally omitted because the
+per-day cell is only ~6 mm tall — even one label would overflow.
+
+`stepMonth` and `handlePreviewClick` early-return for `"all"` and
+`"overview-*"` values — there's no single month to step in those modes,
+and the mini cells are too small for the editor's UX. `pdfFilename`
+embeds the orientation suffix so repeated downloads don't collide
+(`calendar-2026-overview-landscape.pdf` / `-overview-portrait.pdf`).
+
+## Mobile interaction patterns
+
+The calendar canvas accepts pointer events via `wireCanvasInteractions`:
+
+- **Tap** → `handlePreviewClick` opens the day editor for that cell. The
+  editor uses a FLIP animation (`flipDialogFromCell`) so the dialog
+  appears to grow out of the tapped cell over ~320 ms. Skipped when the
+  caller didn't pass a `cellRect` (deep-link open) or
+  `prefers-reduced-motion: reduce` is set.
+- **Horizontal swipe** (≥ 40 px, mostly horizontal) → `animateMonthSlide`
+  fires. Snapshots the current canvas into a position-fixed `<img>` overlay,
+  renders the new month into the canvas behind it, then animates both with
+  CSS `transform: translateX` over 280 ms. Old page slides off in the swipe
+  direction; new page slides in from the opposite side. Same animation is
+  also used by the ‹/› buttons so all month-change paths look the same.
+- **Long-press ‹/›** (≥ 450 ms hold) starts cycling months at 130 ms
+  intervals. Uses unanimated `stepMonth` because the slide animation
+  would queue and look strobed. Short taps unaffected.
+
+`touch-action: pan-y` on the canvas allows vertical page scroll while
+intercepting horizontal swipes for our gesture (Android Chrome otherwise
+hijacks left-swipes for back-navigation).
+
+Mobile-specific layout overrides live in `@media (max-width: 640px)` and
+`@media (max-width: 460px)`:
+- `.stage-bottom-row` becomes `flex-direction: column` (month-nav on top,
+  FAB strip centred below) since the row would otherwise overlap on
+  narrow viewports.
+- `.stage` switches to `justify-content: flex-end` and tight horizontal
+  padding (4 px) so the calendar sits in the lower half of the screen
+  (thumb-reachable) and the canvas takes the full available width.
+- FAB icons + month-nav buttons bump to 44 px tap targets.
+- The month `<select>` gets `max-width: 132 px` so its longest option text
+  doesn't stretch the row past the viewport. Closed button truncates;
+  open dropdown sheet shows full option text.
+
+`body.app { overflow-x: hidden }` is a safety net so future child
+overflows don't enable horizontal scrolling of the whole layout.
+
 ## Colour options
 
 The calendar is black and white by default — that simplicity is the core of
@@ -235,6 +303,31 @@ All colour names resolve via the `LABEL_COLOURS` table in `app.js`. The hidden
 `<input>`s exist so the existing render pipeline (settings save/load,
 `RENDER_TRIGGER_IDS` change listeners) keeps working untouched; swatch clicks
 update the input's `.value` and fire a synthetic `change` event.
+
+### Shading intensity slider
+
+Below the shading-colour swatch palette a `<input type="range">`
+(`#shadeIntensity`, 0–100, default 50) lets the user dial the chosen
+SHADE_THEMES tint lighter or darker. The maths runs in HSL so the hue is
+preserved — uniform RGB scaling would pull every colour toward dark grey
+(pale blue `[229,238,248]` × 0.55 ≈ `[126,131,136]`). `applyShadeIntensity`
+converts to HSL, modifies only the lightness (lerp toward white below 50;
+lerp toward `original L − 0.30` floored at 0.20 above 50), and converts
+back. `updateShadeSwatches` re-paints the four palette circles on every
+`input` event so the swatch you'd pick previews exactly what you'd see
+on the calendar. `shadeIntensity` is persisted in saved calendars and
+share links; defaults to 50 on legacy data with no field.
+
+### Custom-date dedup
+
+`parseCustomDates` skips occurrences whose *rendered text* already exists
+for that ISO date. Accidental paste of the same line 20 times collapses
+to one stack entry on the printed cell. Two genuinely different people
+sharing a birthday are not affected — their labels differ
+(`Adam Cregg 6` vs `Fia Cregg 2`) and both still stack. The dedup runs
+on the rendered text (not the raw textarea line) so a birthday and a
+one-off with identical hand-typed labels also collapse — which is the
+right call from the printed page's perspective.
 
 ## Leading and trailing cells
 
