@@ -55,6 +55,16 @@
   --topbar-h: 56px;
   --drawer-w: 352px;
 
+  /* Calendar sizing.
+     --chrome-reserve: vertical space the canvas leaves for app chrome (stage
+       padding + the month-nav/FAB row + a little centring slack) when it sizes
+       itself to the viewport height. Bumped on phones, where that row stacks
+       into two lines (see the max-width:640px block).
+     --cal-max-w: hard cap on the preview width. The bitmap renders at 2×
+       (setCanvasOrientation), so the canvas can scale up to this and stay crisp. */
+  --chrome-reserve: 104px;
+  --cal-max-w:      1600px;
+
   /* Focus ring */
   --ring: 0 0 0 3px rgba(26, 86, 219, .22);
 }
@@ -572,7 +582,9 @@ button:focus-visible {
      barely moves. */
   justify-content: center;
   gap: var(--space-4);
-  padding: var(--space-6) var(--space-4) var(--space-12);
+  /* Tight top/bottom padding so the calendar gets the vertical room instead
+     of empty bands above and below it; horizontal padding unchanged. */
+  padding: var(--space-4) var(--space-4) var(--space-5);
 }
 
 /* The calendar canvas is the A4 sheet itself. Square corners and a soft
@@ -585,21 +597,31 @@ button:focus-visible {
      page scroll vertically. Without this Android Chrome would steal
      left-swipes for back-navigation. */
   touch-action: pan-y;
-  /* 150px reserves space for: top padding (24) + bottom padding (48)
-     + the single bottom-row (~50, picker + Print sharing one line) + gap (16) + safety (12) */
-  width: min(100%, 1120px, calc((100dvh - var(--topbar-h) - 150px) * 1.4143));
+  /* Width is the smaller of: the viewport, --cal-max-w, or the width whose A4
+     height (× 1/1.4143) fits under the topbar once --chrome-reserve is set aside
+     for the stage padding + the month-nav/FAB row + a little centring slack. */
+  width: min(100%, var(--cal-max-w), calc((100dvh - var(--topbar-h) - var(--chrome-reserve)) * 1.4143));
   height: auto;
 }
 
 /* Portrait variant — year-at-a-glance (portrait) mode. Height-constrained
    instead of width-constrained, with width auto-following from the
-   bitmap's natural aspect ratio (794×1123). The same available-height
-   formula (100dvh − topbar − 150 px chrome) keeps the canvas inside the
-   viewport without scroll. */
+   bitmap's natural aspect ratio (794×1123 base, rendered at 2×). The same
+   available-height formula (100dvh − topbar − --chrome-reserve) keeps the
+   canvas inside the viewport without scroll. */
 .stage canvas.portrait {
+  /* width + height auto so the canvas keeps its intrinsic A4-portrait aspect,
+     then BOTH max constraints clamp it — the replaced-element min/max sizing
+     algorithm preserves the ratio: never taller than the viewport minus
+     chrome, never wider than the stage. Using max-height with a dvh value
+     (not height:100%) sidesteps the indefinite-percentage trap: the stage's
+     height is content-driven, so a % height there collapses to the canvas's
+     full bitmap and overflows — harmless at 1× but dramatic once the bitmap
+     is rendered at 2×. */
   width: auto;
-  height: min(calc(100dvh - var(--topbar-h) - 150px), 100%);
+  height: auto;
   max-width: 100%;
+  max-height: calc(100dvh - var(--topbar-h) - var(--chrome-reserve));
   background: white;
   display: block;
   box-shadow: var(--shadow-md);
@@ -745,10 +767,10 @@ button:focus-visible {
 .stage-bottom-row {
   /* Match the canvas's width formula exactly so the row's right edge —
      where Print lives — always sits at the calendar's right edge. Using
-     max-width:1120px alone made the row stay wider than the canvas at
+     a fixed max-width alone made the row stay wider than the canvas at
      100 %+ zoom (canvas shrinks via the height-derived constraint, row
      does not), so Print ended up past the canvas right edge. */
-  width: min(100%, 1120px, calc((100dvh - var(--topbar-h) - 150px) * 1.4143));
+  width: min(100%, var(--cal-max-w), calc((100dvh - var(--topbar-h) - var(--chrome-reserve)) * 1.4143));
   position: relative;
   display: flex;
   justify-content: center;
@@ -1098,6 +1120,11 @@ canvas {
 
 /* --- Responsive ------------------------------------------------------- */
 @media (max-width: 640px) {
+  /* The bottom row stacks into two lines on phones (month-nav above the FAB
+     strip), so the canvas must leave more vertical room than the desktop
+     single-row value when it sizes itself to a short (landscape-phone)
+     viewport — otherwise the stacked controls can push off-screen. */
+  :root { --chrome-reserve: 210px; }
   /* Phone-thumb sizing for the bottom row. Both rows are stacked vertically
      (see .stage-bottom-row below) so we can afford 44 px tap targets — the
      Apple HIG minimum — on every control instead of fighting horizontal

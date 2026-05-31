@@ -1481,8 +1481,15 @@ function renderPreview() {
 // touches attributes when they actually need changing.
 function setCanvasOrientation(canvas, orientation) {
   const isPortrait = orientation === "portrait";
-  const wantedW = isPortrait ? 794 : 1123;
-  const wantedH = isPortrait ? 1123 : 794;
+  // Base A4 @ ~96 dpi is 1123×794 px. We render the preview bitmap at 2× that
+  // (PREVIEW_RES) so it stays sharp when CSS scales the canvas up to fill large
+  // displays — the width cap in styles.css now allows well past the old 1:1
+  // 1120 px limit. drawCalendar / drawYearOverview derive every font size and
+  // position from canvas.width, so a bigger bitmap renders crisper at the exact
+  // same layout; nothing else needs to change.
+  const PREVIEW_RES = 2;
+  const wantedW = (isPortrait ? 794 : 1123) * PREVIEW_RES;
+  const wantedH = (isPortrait ? 1123 : 794) * PREVIEW_RES;
   if (canvas.width !== wantedW) canvas.width = wantedW;
   if (canvas.height !== wantedH) canvas.height = wantedH;
   canvas.classList.toggle("portrait", isPortrait);
