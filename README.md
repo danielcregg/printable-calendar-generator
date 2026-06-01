@@ -21,8 +21,8 @@ The default design is intentionally simple, black and white, and easy to write o
 - Per-date label colours plus a shading-intensity slider for the chosen tint
 - Irish and UK bank-holiday calculators
 - Saved calendars and reusable date groups, stored in your browser
-- **Year on 1 page** mode — landscape or portrait — for a year-at-a-glance poster
-- **Year as 12 pages** — the classic flip-each-month wall calendar
+- **12 months** — all twelve months on one A4 landscape page, for a year-at-a-glance poster
+- **Print Year** — the classic flip-each-month wall calendar (a 12-page PDF)
 - Mobile-friendly: swipe left/right on the calendar to change month, long-press ‹/› to fast-cycle, the day editor zooms out of the cell you tapped
 
 ## Using it
@@ -70,7 +70,7 @@ The toolbar carries the date dropdowns; the **Setup** drawer holds the rest
 (Display, Calendar Shading, Teaching weeks, Holidays, Custom dates, Save &
 share):
 
-- **Year / Month** — between the prev/next arrows, with **Full year** as an option for a 12-page PDF.
+- **Year / Month** — between the prev/next arrows, with **Print Year** as an option for a 12-page PDF.
 - **Display** — language (English/Gaeilge), Guidelines (the dashed writing lines), Full day names (`MON` → `MONDAY`), Teaching weeks gutter, Notes area (merges leading/trailing cells into a writing block).
 - **Calendar Shading** — pick a tint (grey / blue / green / warm) and choose which slices get shaded (weekends, alternating week rows, alternating day columns).
 - **Holidays** — pick a country (Ireland / United Kingdom / None) and the label colour.

@@ -61,7 +61,7 @@
        itself to the viewport height. Bumped on phones, where that row stacks
        into two lines (see the max-width:640px block).
      --cal-max-w: hard cap on the preview width. The bitmap renders at 2×
-       (setCanvasOrientation), so the canvas can scale up to this and stay crisp. */
+       (sizePreviewCanvas), so the canvas can scale up to this and stay crisp. */
   --chrome-reserve: 104px;
   --cal-max-w:      1600px;
 
@@ -611,30 +611,6 @@ button:focus-visible {
   height: auto;
 }
 
-/* Portrait variant — year-at-a-glance (portrait) mode. Height-constrained
-   instead of width-constrained, with width auto-following from the
-   bitmap's natural aspect ratio (794×1123 base, rendered at 2×). The same
-   available-height formula (100dvh − topbar − --chrome-reserve) keeps the
-   canvas inside the viewport without scroll. */
-.stage canvas.portrait {
-  /* width + height auto so the canvas keeps its intrinsic A4-portrait aspect,
-     then BOTH max constraints clamp it — the replaced-element min/max sizing
-     algorithm preserves the ratio: never taller than the viewport minus
-     chrome, never wider than the stage. Using max-height with a dvh value
-     (not height:100%) sidesteps the indefinite-percentage trap: the stage's
-     height is content-driven, so a % height there collapses to the canvas's
-     full bitmap and overflows — harmless at 1× but dramatic once the bitmap
-     is rendered at 2×. */
-  width: auto;
-  height: auto;
-  max-width: 100%;
-  max-height: calc(100dvh - var(--topbar-h) - var(--chrome-reserve));
-  background: white;
-  display: block;
-  box-shadow: var(--shadow-md);
-  transition: box-shadow 220ms ease-out, transform 220ms ease-out;
-}
-
 /* Lift the page a touch on hover — paper picked up off the desk. */
 .stage canvas:hover {
   box-shadow: var(--shadow-lg);
@@ -1148,8 +1124,8 @@ canvas {
        ≥ 30 px is safe; 32 px gives the text a touch more room. */
     padding: 11px 32px 11px 10px;
     min-width: 92px;
-    /* Cap the closed-button width — long options like "Year on 1 page
-       (landscape)" otherwise stretch the select past the viewport. The
+    /* Cap the closed-button width so a long option (e.g. the Irish month
+       "Deireadh Fómhair") can't stretch the select past the viewport; the
        dropdown sheet still shows full option text when tapped. */
     max-width: 132px;
   }

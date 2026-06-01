@@ -218,32 +218,32 @@ them to the automatic values.
 
 ## Year-at-a-glance modes
 
-The Month dropdown carries three "whole year" options below December:
+The Month dropdown carries two "whole year" options below December:
 
-- **Year on 1 page (landscape)** — `value="overview-landscape"` — A4 landscape
-  with 12 mini-month cells in a 4×3 grid, big year stamp at top.
-- **Year on 1 page (portrait)** — `value="overview-portrait"` — A4 portrait,
-  3×4 grid. Preview canvas flips its bitmap to 794×1123 + `.portrait` CSS
-  class so the on-screen preview matches the printed aspect.
-- **Year as 12 pages** — `value="all"` — kept for users who want the
-  traditional wall-calendar flow (one full-detail month per page).
+- **12 months** — `value="overview-landscape"` — all 12 months as mini-calendars
+  on one A4 landscape page (4×3 grid, big year stamp at top).
+- **Print Year** — `value="all"` — a 12-page PDF (one full-detail month per
+  page), for users who want the traditional flip-each-month wall calendar.
+
+A portrait variant of the 1-page overview was removed — the overview is
+landscape only. The `value` stays `overview-landscape` so existing saved
+calendars and share links keep resolving.
 
 Renderers live alongside `drawCalendar` / `drawPdfMonth`:
 - `drawYearOverviewCanvas` + `drawMiniMonthCanvas`
 - `drawYearOverviewPdf`    + `drawMiniMonthPdf`
-- `yearOverviewLayout(orientation)` returns shared layout maths so the two
-  paths can't drift.
+- `yearOverviewLayout()` returns shared layout maths (A4 landscape, 4×3 grid)
+  so the two paths can't drift.
 
 Mini-month cells show: month name (bold, 10–11 pt), MTWTFSS weekday header,
 weekend-column shading, day numbers in their grid positions. Holidays are
 coloured red. Custom-date labels are intentionally omitted because the
 per-day cell is only ~6 mm tall — even one label would overflow.
 
-`stepMonth` and `handlePreviewClick` early-return for `"all"` and
-`"overview-*"` values — there's no single month to step in those modes,
-and the mini cells are too small for the editor's UX. `pdfFilename`
-embeds the orientation suffix so repeated downloads don't collide
-(`calendar-2026-overview-landscape.pdf` / `-overview-portrait.pdf`).
+`stepMonth` and `handlePreviewClick` early-return for `"all"` and the
+`"overview-landscape"` value — there's no single month to step in those modes,
+and the mini cells are too small for the editor's UX. `pdfFilename` names the
+overview download `calendar-<year>-12-months.pdf`.
 
 ## Mobile interaction patterns
 

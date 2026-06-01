@@ -26,7 +26,7 @@ const FULL_WEEKDAYS = {
   en: ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"],
   ga: ["LUAN", "MÁIRT", "CÉADAOIN", "DÉARDAOIN", "AOINE", "SATHARN", "DOMHNACH"],
 };
-const FULL_YEAR_LABELS = { en: "Full year", ga: "An bhliain ar fad" };
+const FULL_YEAR_LABELS = { en: "Print Year", ga: "An bhliain ar fad" };
 
 // Year-picker range: from the current year through 2099. MIN_YEAR is
 // captured at page load and is shared by the dropdown, the month stepper
@@ -1187,12 +1187,11 @@ function buildPdfDoc() {
   const year = Number(document.getElementById("year").value);
   const monthValue = document.getElementById("month").value;
   const labels = buildLabels(year);
-  // Year-at-a-glance modes — a single A4 page (landscape or portrait) with
-  // all 12 months as mini-calendars in a 4×3 / 3×4 grid.
-  if (monthValue === "overview-landscape" || monthValue === "overview-portrait") {
-    const orientation = monthValue === "overview-portrait" ? "portrait" : "landscape";
-    const doc = new jsPDF({ orientation, unit: "mm", format: "a4" });
-    drawYearOverviewPdf(doc, year, labels, orientation);
+  // Year-at-a-glance mode — a single landscape A4 page with all 12 months as
+  // mini-calendars in a 4×3 grid.
+  if (monthValue === "overview-landscape") {
+    const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+    drawYearOverviewPdf(doc, year, labels);
     return doc;
   }
   const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
@@ -1206,12 +1205,11 @@ function buildPdfDoc() {
 
 // Layout maths for the year-at-a-glance modes. Used by both renderers so
 // they always agree on cell positions. All values in mm (PDF native).
-function yearOverviewLayout(orientation) {
-  const isLandscape = orientation === "landscape";
-  const w = isLandscape ? 297 : 210;
-  const h = isLandscape ? 210 : 297;
-  const cols = isLandscape ? 4 : 3;
-  const rows = isLandscape ? 3 : 4;
+function yearOverviewLayout() {
+  const w = 297;   // A4 landscape — the only year-overview orientation
+  const h = 210;
+  const cols = 4;
+  const rows = 3;
   const margin = 6;
   const titleH = 16;          // band reserved for the big year stamp at top
   const bottomMargin = 6;
@@ -1229,8 +1227,8 @@ function yearOverviewLayout(orientation) {
 // cells in a grid, big year stamp at top. Holidays shown by colouring the
 // day number red; custom-date labels are intentionally omitted because the
 // per-day cell is only a few mm tall.
-function drawYearOverviewPdf(doc, year, labels, orientation) {
-  const lo = yearOverviewLayout(orientation);
+function drawYearOverviewPdf(doc, year, labels) {
+  const lo = yearOverviewLayout();
   const lang = document.getElementById("language").value || "en";
   const monthNames = MONTH_NAMES[lang] || MONTH_NAMES.en;
 
@@ -1295,9 +1293,9 @@ function drawMiniMonthPdf(doc, year, monthIndex, labels, x, y, w, h, monthNames)
 // Canvas (preview) twin of the PDF renderer above. Same layout maths via
 // yearOverviewLayout(); coordinates multiplied by `scale` (canvas pixels
 // per mm) when drawn.
-function drawYearOverviewCanvas(ctx, year, labels, orientation) {
+function drawYearOverviewCanvas(ctx, year, labels) {
   const canvas = ctx.canvas;
-  const lo = yearOverviewLayout(orientation);
+  const lo = yearOverviewLayout();
   const scale = canvas.width / lo.w;
   const lang = document.getElementById("language").value || "en";
   const monthNames = MONTH_NAMES[lang] || MONTH_NAMES.en;
@@ -1371,8 +1369,7 @@ function drawMiniMonthCanvas(ctx, year, monthIndex, labels, x, y, w, h, scale, m
 // Returns a filename slug for the current calendar state. Used by Print's
 // (implicit) tab-title and by Download's `doc.save()` call.
 function pdfFilename(year, monthValue) {
-  if (monthValue === "overview-landscape") return `calendar-${year}-overview-landscape.pdf`;
-  if (monthValue === "overview-portrait")  return `calendar-${year}-overview-portrait.pdf`;
+  if (monthValue === "overview-landscape") return `calendar-${year}-12-months.pdf`;
   if (monthValue === "all")                return `calendar-${year}.pdf`;
   return `calendar-${year}-${String(Number(monthValue) + 1).padStart(2, "0")}.pdf`;
 }
@@ -1444,19 +1441,18 @@ function renderPreview() {
   const monthValue = document.getElementById("month").value;
   const labels = buildLabels(year);
 
-  // Year-at-a-glance branches: swap the canvas to the right A4 aspect and
-  // call the overview renderer instead of the per-month one. Day-cell
-  // interactions (tap + swipe) early-return in these modes elsewhere.
-  if (monthValue === "overview-landscape" || monthValue === "overview-portrait") {
-    const orientation = monthValue === "overview-portrait" ? "portrait" : "landscape";
-    setCanvasOrientation(canvas, orientation);
-    drawYearOverviewCanvas(ctx, year, labels, orientation);
+  // Year-at-a-glance branch: render all 12 months on one landscape page
+  // instead of a single month. Day-cell interactions (tap + swipe)
+  // early-return in this mode elsewhere.
+  if (monthValue === "overview-landscape") {
+    sizePreviewCanvas(canvas);
+    drawYearOverviewCanvas(ctx, year, labels);
     updateMonthNav();
     liveShareSchedulePush();
     return;
   }
 
-  setCanvasOrientation(canvas, "landscape");
+  sizePreviewCanvas(canvas);
   const scale = canvas.width / 297;
   const month = monthValue === "all" ? 0 : Number(monthValue);
   drawCalendar(ctx, year, month, labels, scale, {
@@ -1476,23 +1472,18 @@ function renderPreview() {
   liveShareSchedulePush();
 }
 
-// Switches the canvas bitmap dimensions and a CSS class so the preview
-// renders at the right A4 aspect for the active mode. Idempotent — only
-// touches attributes when they actually need changing.
-function setCanvasOrientation(canvas, orientation) {
-  const isPortrait = orientation === "portrait";
-  // Base A4 @ ~96 dpi is 1123×794 px. We render the preview bitmap at 2× that
-  // (PREVIEW_RES) so it stays sharp when CSS scales the canvas up to fill large
-  // displays — the width cap in styles.css now allows well past the old 1:1
-  // 1120 px limit. drawCalendar / drawYearOverview derive every font size and
-  // position from canvas.width, so a bigger bitmap renders crisper at the exact
-  // same layout; nothing else needs to change.
+// Sizes the preview canvas bitmap to A4 landscape at 2× (base ~96 dpi is
+// 1123×794) so it stays sharp when CSS scales the canvas up to fill large
+// displays — the width cap in styles.css allows well past the old 1:1 1120 px
+// limit. drawCalendar / drawYearOverviewCanvas derive every font size and
+// position from canvas.width, so a bigger bitmap just renders crisper at the
+// same layout. Idempotent — only writes when the size actually differs.
+function sizePreviewCanvas(canvas) {
   const PREVIEW_RES = 2;
-  const wantedW = (isPortrait ? 794 : 1123) * PREVIEW_RES;
-  const wantedH = (isPortrait ? 1123 : 794) * PREVIEW_RES;
+  const wantedW = 1123 * PREVIEW_RES;
+  const wantedH = 794 * PREVIEW_RES;
   if (canvas.width !== wantedW) canvas.width = wantedW;
   if (canvas.height !== wantedH) canvas.height = wantedH;
-  canvas.classList.toggle("portrait", isPortrait);
 }
 
 // Disables the prev/next arrows in full-year mode (no single month to step
@@ -1534,7 +1525,7 @@ function stepMonth(delta) {
 // month behind the img, then animates the old-month img out one
 // direction and the new-month canvas in from the other. ~280 ms,
 // GPU-composited (transform-only). Respects prefers-reduced-motion and
-// silently no-ops when stepMonth would (Full year / overview / year-
+// silently no-ops when stepMonth would (Print Year / overview / year-
 // range edges). The body's existing overflow-x: hidden clips the
 // off-screen pieces at the viewport edge.
 //
@@ -1637,7 +1628,7 @@ function wireCanvasInteractions(canvas) {
 }
 
 function handlePreviewClick(event) {
-  // Day-cell clicks are only meaningful in single-month mode. In Full year
+  // Day-cell clicks are only meaningful in single-month mode. In Print Year
   // and year-at-a-glance modes the cells are either non-existent or too
   // small for the editor's UX to make sense.
   const monthValue = document.getElementById("month").value;
