@@ -204,17 +204,32 @@ its own line, stacked above any holiday label for that day.
 ## Teaching weeks
 
 An optional **Teaching weeks** checkbox adds a narrow left-hand gutter that numbers the
-week rows `W1`–`W13` for an academic year. The numbering is computed automatically:
+week rows `W1`–`W13` for an academic year. The numbering follows the ATU academic
+calendar, computed automatically by `atuTeachingDates(year)` in `app.js`. Everything
+hangs off one anchor: **the October Bank Holiday = the last Monday of October**. These
+rules were reverse-engineered from real ATU calendars and verified exact against every
+reading-week-era year (2022-23 → 2026-27):
 
-- **Semester 1** — 13 weeks. The reading week is the week of the October bank-holiday
-  Monday; `W1` is six weeks before it, and `W7`–`W13` follow it.
-- **Semester 2** — 13 weeks, starting the third Monday of January, with a two-week
-  Easter break (the week of Easter Sunday and the week after).
+| Item | Rule |
+| --- | --- |
+| Reading week | The week of the October Bank Holiday (anchor) |
+| Sem 1 teaching start | Anchor − 6 weeks (6 teaching weeks before reading week) |
+| Sem 1 teaching end | Anchor + 7 weeks, that Friday (`W7`–`W13` after the break) |
+| Christmas off | A constant 4 weeks (both semesters share the anchor) |
+| Sem 2 teaching start | Anchor + 12 weeks |
+| Easter break | Two weeks — the week containing Good Friday and the week starting on Easter Monday (Easter via the Meeus/Jones/Butcher computus) |
+| Sem 2 teaching end | Friday of the final (15th) Sem 2 week, ≈ end of April |
 
-Break weeks are left blank so the count resumes correctly after them. The **Teaching
-week schedule** panel exposes four auto-filled but editable dates — each semester's
-Week 1 start and break start — for years whose schedule differs, plus a button to reset
-them to the automatic values.
+A displayed calendar year spans two academic years: January–April is Semester 2 of the
+*previous* academic year, so its dates derive from October of `year − 1`; September–
+December is Semester 1 of the new academic year, anchored to October of `year`.
+
+Break weeks are left blank so the count resumes correctly after them
+(`buildTeachingWeekMap` turns the four schedule dates into the Monday → `W#` map and
+derives the second Easter week as break + 7 days). The **Teaching week schedule** panel
+exposes four auto-filled but editable dates — each semester's Week 1 start and break
+start — for years whose schedule differs, plus a button to reset them to the automatic
+values.
 
 ## Year-at-a-glance modes
 

@@ -202,7 +202,8 @@ function lastMonday(year, monthIndex) {
   return d;
 }
 
-// Anonymous Gregorian algorithm — returns the Date of Easter Sunday for `year`.
+// Anonymous Gregorian algorithm (a.k.a. the Meeus/Jones/Butcher computus) —
+// returns the Date of Easter Sunday for `year`.
 function easterSunday(year) {
   const a = year % 19;
   const b = Math.floor(year / 100);
@@ -565,21 +566,48 @@ function labelStack(entry) {
 // Teaching weeks (W1..W13 per semester, with break weeks skipped)
 // ============================================================================
 
+// The standard ATU schedule dates for calendar year `year`. Everything hangs
+// off one anchor: the October Bank Holiday (the last Monday of October).
+// Reverse-engineered from real ATU calendars and verified exact against every
+// reading-week-era year (2022-23 → 2026-27):
+//
+// - Reading week   = the week of the anchor
+// - Sem 1 W1       = anchor − 6 weeks (6 teaching weeks before reading week;
+//                    W7–W13 follow it, so teaching ends Friday of anchor + 7)
+// - Christmas      = a constant 4 weeks off (both semesters share the anchor)
+// - Sem 2 W1       = anchor + 12 weeks. January belongs to the PREVIOUS
+//                    academic year, so the displayed year's Sem 2 derives
+//                    from October of `year − 1`.
+// - Easter break   = 2 weeks: the week containing Good Friday and the week
+//                    starting Easter Monday (the second week is derived as
+//                    s2Break + 7 days in buildTeachingWeekMap). With both
+//                    skipped, W13 lands on the 15th Sem 2 week, ≈ end of April.
+function atuTeachingDates(year) {
+  const anchor = lastMonday(year, 9);
+  const prevAnchor = lastMonday(year - 1, 9);
+  return {
+    s1Start: isoDate(addDays(anchor, -42)),
+    s1Break: isoDate(anchor),
+    s2Start: isoDate(addDays(prevAnchor, 84)),
+    s2Break: isoDate(addDays(easterSunday(year), -6)),
+  };
+}
+
 // Fills the teaching-week schedule fields with the standard ATU dates
 // computed from the calendar year.
 function autoFillTeachingDates() {
   const year = Number(document.getElementById("year").value) || new Date().getFullYear();
-  const octBreak = lastMonday(year, 9);
-  const easterBreak = addDays(easterSunday(year), -6);
-  document.getElementById("s1Start").value = isoDate(addDays(octBreak, -42));
-  document.getElementById("s1Break").value = isoDate(octBreak);
-  document.getElementById("s2Start").value = isoDate(addDays(firstMonday(year, 0), 14));
-  document.getElementById("s2Break").value = isoDate(easterBreak);
+  const dates = atuTeachingDates(year);
+  document.getElementById("s1Start").value = dates.s1Start;
+  document.getElementById("s1Break").value = dates.s1Break;
+  document.getElementById("s2Start").value = dates.s2Start;
+  document.getElementById("s2Break").value = dates.s2Break;
 }
 
 // Maps each teaching week's Monday (ISO date) to its label, W1..W13 per
-// semester, read from the schedule fields, skipping the break weeks.
-function teachingWeekMap() {
+// semester, skipping the break weeks: one reading week in Sem 1, and the
+// two-week Easter break in Sem 2 (the supplied week plus the week after).
+function buildTeachingWeekMap(s1Start, s1Break, s2Start, s2Break) {
   const map = new Map();
   const toMonday = (iso) => {
     const d = new Date(iso + "T00:00:00");
@@ -597,11 +625,20 @@ function teachingWeekMap() {
       count++;
     }
   };
-  const s2Break = document.getElementById("s2Break").value;
   const s2Break2 = s2Break ? isoDate(addDays(new Date(toMonday(s2Break) + "T00:00:00"), 7)) : "";
-  fill(document.getElementById("s1Start").value, [document.getElementById("s1Break").value]);
-  fill(document.getElementById("s2Start").value, [s2Break, s2Break2]);
+  fill(s1Start, [s1Break]);
+  fill(s2Start, [s2Break, s2Break2]);
   return map;
+}
+
+// As above, read from the schedule fields (auto-filled but user-editable).
+function teachingWeekMap() {
+  return buildTeachingWeekMap(
+    document.getElementById("s1Start").value,
+    document.getElementById("s1Break").value,
+    document.getElementById("s2Start").value,
+    document.getElementById("s2Break").value
+  );
 }
 
 // True if any row of (year, monthIndex) carries a teaching-week label. Used

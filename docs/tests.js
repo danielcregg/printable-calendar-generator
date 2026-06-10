@@ -74,6 +74,67 @@
   test("Christmas Day", () => assertEq(irelandHolidays(2026).get("2026-12-25"), "Christmas Day"));
   test("St Stephen's Day", () => assertEq(irelandHolidays(2026).get("2026-12-26"), "St Stephen's Day"));
 
+  // -- Teaching weeks (ATU) ------------------------------------------------
+  // Everything hangs off the October Bank Holiday anchor (last Monday of
+  // October). Expected dates below are the real ATU calendars for the
+  // reading-week-era years (2022-23 → 2026-27), keyed by the calendar year
+  // the displayed page shows: Jan-Apr is Sem 2 of the PREVIOUS academic year.
+  group("Teaching weeks (ATU)");
+  test("2026: Sem 1 W1 = anchor − 6 weeks (Sep 14)", () =>
+    assertEq(atuTeachingDates(2026).s1Start, "2026-09-14"));
+  test("2026: reading week = anchor week (Oct 26)", () =>
+    assertEq(atuTeachingDates(2026).s1Break, "2026-10-26"));
+  test("2026: Sem 2 W1 = previous anchor + 12 weeks (Jan 19)", () =>
+    assertEq(atuTeachingDates(2026).s2Start, "2026-01-19"));
+  test("2026: Easter break = week containing Good Friday (Mar 30)", () =>
+    assertEq(atuTeachingDates(2026).s2Break, "2026-03-30"));
+  test("2023: Sem 2 starts Jan 23 (anchor Oct 31 2022 + 12 weeks)", () =>
+    assertEq(atuTeachingDates(2023).s2Start, "2023-01-23"));
+  test("2023: Sem 1 starts Sep 18", () =>
+    assertEq(atuTeachingDates(2023).s1Start, "2023-09-18"));
+  test("2024: Sem 2 starts Jan 22 (anchor Oct 30 2023 + 12 weeks)", () =>
+    assertEq(atuTeachingDates(2024).s2Start, "2024-01-22"));
+  test("2024: Easter break starts Mar 25", () =>
+    assertEq(atuTeachingDates(2024).s2Break, "2024-03-25"));
+  test("2025: Sem 2 starts Jan 20 (anchor Oct 28 2024 + 12 weeks)", () =>
+    assertEq(atuTeachingDates(2025).s2Start, "2025-01-20"));
+  test("2025: Sem 1 starts Sep 15, reading week Oct 27", () => {
+    assertEq(atuTeachingDates(2025).s1Start, "2025-09-15");
+    assertEq(atuTeachingDates(2025).s1Break, "2025-10-27");
+  });
+  test("2025: Easter break starts Apr 14", () =>
+    assertEq(atuTeachingDates(2025).s2Break, "2025-04-14"));
+  test("2027: Sem 2 starts Jan 18 (anchor Oct 26 2026 + 12 weeks)", () =>
+    assertEq(atuTeachingDates(2027).s2Start, "2027-01-18"));
+  test("2027: Easter break starts Mar 22", () =>
+    assertEq(atuTeachingDates(2027).s2Break, "2027-03-22"));
+
+  const d26 = atuTeachingDates(2026);
+  const tw26 = buildTeachingWeekMap(d26.s1Start, d26.s1Break, d26.s2Start, d26.s2Break);
+  test("week map: 13 + 13 labelled weeks in 2026", () => assertEq(tw26.size, 26));
+  test("Sem 1: W1 on Sep 14, W6 on Oct 19", () => {
+    assertEq(tw26.get("2026-09-14"), "W1");
+    assertEq(tw26.get("2026-10-19"), "W6");
+  });
+  test("Sem 1: reading week Oct 26 is unlabelled", () =>
+    assertEq(tw26.get("2026-10-26"), undefined));
+  test("Sem 1: W7 resumes Nov 2; W13 = anchor + 7 weeks (Dec 14)", () => {
+    assertEq(tw26.get("2026-11-02"), "W7");
+    assertEq(tw26.get("2026-12-14"), "W13");
+  });
+  test("Sem 2: W1 on Jan 19, W10 on Mar 23", () => {
+    assertEq(tw26.get("2026-01-19"), "W1");
+    assertEq(tw26.get("2026-03-23"), "W10");
+  });
+  test("Sem 2: both Easter weeks (Mar 30, Apr 6) are unlabelled", () => {
+    assertEq(tw26.get("2026-03-30"), undefined);
+    assertEq(tw26.get("2026-04-06"), undefined);
+  });
+  test("Sem 2: W11 resumes Apr 13; W13 lands on the 15th week (Apr 27)", () => {
+    assertEq(tw26.get("2026-04-13"), "W11");
+    assertEq(tw26.get("2026-04-27"), "W13");
+  });
+
   // -- AGENTS.md manual-checklist items ----------------------------------
   group("AGENTS.md checklist items");
   test("Jan 1 2026 is Thursday", () => assertEq(new Date(2026, 0, 1).getDay(), 4));
