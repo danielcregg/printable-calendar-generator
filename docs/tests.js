@@ -101,26 +101,26 @@
   group("Label stacking");
   test("labelStack: null entry yields []", () => assertDeep(labelStack(null), []));
   test("labelStack: holiday only", () =>
-    assertDeep(labelStack({ holiday: "H", custom: [] }), [{ text: "H", custom: false }]));
+    assertDeep(labelStack({ holiday: "H", custom: [] }), [{ text: "H", custom: false, colour: "black" }]));
   test("labelStack: customs above holiday", () =>
-    assertDeep(labelStack({ holiday: "H", custom: ["A", "B"] }), [
-      { text: "A", custom: true },
-      { text: "B", custom: true },
-      { text: "H", custom: false },
+    assertDeep(labelStack({ holiday: "H", custom: [{ text: "A" }, { text: "B", colour: "red" }] }), [
+      { text: "A", custom: true, colour: "black" },
+      { text: "B", custom: true, colour: "red" },
+      { text: "H", custom: false, colour: "black" },
     ]));
 
   // -- Recurrence parser -------------------------------------------------
   group("Recurrence parser");
   test("parseRule: weekly", () =>
-    assertDeep(parseRule("weekly"), { unit: "week", n: 1, count: null, until: null, exceptions: [] }));
+    assertDeep(parseRule("weekly"), { unit: "week", n: 1, count: null, until: null, exceptions: [], birthday: false }));
   test("parseRule: yearly", () =>
-    assertDeep(parseRule("yearly"), { unit: "year", n: 1, count: null, until: null, exceptions: [] }));
+    assertDeep(parseRule("yearly"), { unit: "year", n: 1, count: null, until: null, exceptions: [], birthday: false }));
   test("parseRule: every 2 weeks", () =>
     assertDeep(parseRule("every 2 weeks"), { unit: "week", n: 2, count: null, until: null, exceptions: [] }));
   test("parseRule: every week (no explicit N)", () =>
     assertDeep(parseRule("every week"), { unit: "week", n: 1, count: null, until: null, exceptions: [] }));
   test("parseRule: weekly x 10", () =>
-    assertDeep(parseRule("weekly x 10"), { unit: "week", n: 1, count: 10, until: null, exceptions: [] }));
+    assertDeep(parseRule("weekly x 10"), { unit: "week", n: 1, count: 10, until: null, exceptions: [], birthday: false }));
   test("parseRule: every 2 weeks until DATE", () =>
     assertDeep(parseRule("every 2 weeks until 2026-12-31"),
       { unit: "week", n: 2, count: null, until: "2026-12-31", exceptions: [] }));
@@ -131,7 +131,7 @@
     assertDeep(parseRule("every 2 weeks until 2026-12-31 x 5"),
       { unit: "week", n: 2, count: 5, until: "2026-12-31", exceptions: [] }));
   test("parseRule: case-insensitive shortcut", () =>
-    assertDeep(parseRule("MONTHLY"), { unit: "month", n: 1, count: null, until: null, exceptions: [] }));
+    assertDeep(parseRule("MONTHLY"), { unit: "month", n: 1, count: null, until: null, exceptions: [], birthday: false }));
   test("parseRule: nonsense returns null", () => assertEq(parseRule("once a fortnight"), null));
   test("parseRule: first tuesday of month", () =>
     assertDeep(parseRule("first tuesday of month"),
@@ -226,11 +226,11 @@
   test("one-off date", () => {
     const m = parseCustomDates("2026-09-01 | School", 2026);
     assertEq(m.size, 1);
-    assertDeep(m.get("2026-09-01"), ["School"]);
+    assertDeep(m.get("2026-09-01"), [{ text: "School", colour: "black" }]);
   });
   test("multiple labels on same date stack", () => {
     const m = parseCustomDates("2026-07-09 | A\n2026-07-09 | B", 2026);
-    assertDeep(m.get("2026-07-09"), ["A", "B"]);
+    assertDeep(m.get("2026-07-09").map((x) => x.text), ["A", "B"]);
   });
   test("comment lines are ignored", () => {
     const m = parseCustomDates("# header\n2026-07-09 | X", 2026);
@@ -245,6 +245,20 @@
     const m = parseCustomDates("garbage\n2026-07-09 | X", 2026);
     assertEq(m.size, 1);
   });
+
+  // -- Regressions fixed in the December 2026 review ----------------------
+  group("Regressions");
+  const inYear = (line, year) => [...parseCustomDates(line, year).keys()].filter((d) => d.startsWith(String(year)));
+  test("monthly from the 31st stays at month end", () =>
+    assertDeep(inYear("31-01-2027 | Payday | every month", 2027).slice(0, 4), ["2027-01-31", "2027-02-28", "2027-03-31", "2027-04-30"]));
+  test("29 Feb birthday: 1 March in 2027, 29 Feb in 2028", () =>
+    assertDeep([...inYear("29-02-2020 | A | birthday", 2027), ...inYear("29-02-2020 | A | birthday", 2028)], ["2027-03-01", "2028-02-29"]));
+  test("a daily rule from 2010 still prints in 2027", () => assertEq(inYear("01-01-2010 | Meds | daily", 2027).length, 365));
+  test("every 0 weeks with an exception ends", () => assertEq(inYear("08-01-2027 | X | every 0 weeks except 08-01-2027", 2027).length, 0));
+  test("a coloured one-off is not a recurrence", () => assertEq(parseCustomDateLine("25-12-2027 | Lunch | colour red").recurs, null));
+  test("a coloured recurrence is still parsed", () => assertEq(parseCustomDateLine("10-04-2027 | M | yearly colour blue").recurs.unit, "year"));
+  test("share link round-trips accents and emoji", () => assertEq(shareDecode(shareEncode("Dvořák 🎂")), "Dvořák 🎂"));
+  test("PDF font check: Irish yes, Czech no", () => assertDeep([pdfFontCanShow("Mum’s Ó Sé €5"), pdfFontCanShow("Dvořák")], [true, false]));
 
   // -- Summary -----------------------------------------------------------
   const summary = document.createElement("div");

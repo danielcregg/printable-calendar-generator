@@ -66,7 +66,7 @@
   --cal-max-w:      1600px;
 
   /* Focus ring */
-  --ring: 0 0 0 3px rgba(26, 86, 219, .22);
+  --ring: 0 0 0 2px #fff, 0 0 0 4px var(--primary);
 }
 
 /* --- Base --------------------------------------------------------------- */
@@ -561,6 +561,7 @@ button:focus-visible {
 }
 
 .quick-add { display: contents; }
+.quick-add + .hint { margin-top: var(--space-3); }
 .quick-add-label {
   flex: 0 0 60px;
   align-self: center;
@@ -604,6 +605,8 @@ button:focus-visible {
      page scroll vertically. Without this Android Chrome would steal
      left-swipes for back-navigation. */
   touch-action: pan-y;
+  box-shadow: var(--shadow-md);
+  min-width: min(100%, 280px);  /* keeps it usable when zoomed right in */
   /* Width is the smaller of: the viewport, --cal-max-w, or the width whose A4
      height (× 1/1.4143) fits under the topbar once --chrome-reserve is set aside
      for the stage padding + the month-nav/FAB row + a little centring slack. */
@@ -618,6 +621,7 @@ button:focus-visible {
 }
 
 #preview { cursor: pointer; }
+#preview:focus-visible { outline: 3px solid var(--primary); outline-offset: 3px; }
 
 /* --- Month nav (prev / Year / Month / next) --------------------------- */
 .month-nav {
@@ -729,9 +733,10 @@ button:focus-visible {
   outline: 0;
   border-color: var(--text);
 }
+/* White gap then a dark ring, so the choice shows on black too. */
 .label-colour-swatch.active {
-  border-color: var(--text);
-  box-shadow: 0 0 0 2px var(--primary-soft);
+  border-color: var(--panel);
+  box-shadow: 0 0 0 2px var(--text);
 }
 /* Shading tints are extremely pale; give them a hairline ring so they
    are visible against the white drawer background even when inactive. */
@@ -739,7 +744,7 @@ button:focus-visible {
   box-shadow: inset 0 0 0 1px var(--border-strong);
 }
 .shade-swatch.active {
-  box-shadow: inset 0 0 0 1px var(--border-strong), 0 0 0 2px var(--primary-soft);
+  box-shadow: inset 0 0 0 1px var(--border-strong), 0 0 0 2px var(--text);
 }
 
 /* --- Floating action buttons (Print / Download) ----------------------- */
@@ -809,6 +814,8 @@ button:focus-visible {
   border: 1px solid var(--border-strong);
   box-shadow: var(--shadow-sm);
 }
+.fab-icon:focus-visible,
+.fab-icon.fab-ghost:focus-visible { box-shadow: var(--ring); }
 .fab-icon.fab-ghost:hover {
   background: rgba(15, 23, 42, .04);
   box-shadow: var(--shadow-md);
@@ -833,7 +840,9 @@ canvas {
   border-radius: var(--radius-md);
   font-size: var(--text-sm);
   font-weight: 600;
-  white-space: nowrap;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  text-align: center;
   box-shadow: 0 10px 28px rgba(26, 86, 219, .38);
   pointer-events: none;
   transform: translate(-50%, -100%);
@@ -877,6 +886,11 @@ canvas {
 }
 
 /* --- Live sharing status pills + viewer banner ------------------------- */
+.share-mode:not([hidden]) + .share-mode {
+  margin-top: var(--space-5);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border);
+}
 .live-share { margin-top: var(--space-4); padding-top: var(--space-4); border-top: 1px solid var(--border); }
 .live-share-status {
   flex: 1 1 auto;
@@ -957,6 +971,11 @@ canvas {
    users will see the dialog appear instantly at centre, no zoom. */
 @media (prefers-reduced-motion: reduce) {
   .day-dialog { transition: none !important; transform: none !important; }
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
 }
 
 /* Sub-section headings inside the Save dialog ("Save to this browser",
@@ -1068,14 +1087,13 @@ canvas {
 .slot-hit:focus-visible {
   background: rgba(26, 86, 219, .08);
   outline: none;
-  box-shadow: none;
 }
 /* Empty slots show a faded "+ Add a reminder" hint at all times so the
    interaction is discoverable without a paragraph of helper text. The
    hint brightens on hover. */
-.slot-hit.empty {
-  color: rgba(15, 23, 42, .32);
-}
+.slot-hit.empty { color: var(--text-muted); }
+.slot-hit:focus-visible { box-shadow: inset 0 0 0 2px var(--primary); }
+.day-more { margin: var(--space-3) 0 0; }
 .slot-hit.empty:hover,
 .slot-hit.empty:focus-visible {
   color: var(--primary-dark);
@@ -1165,4 +1183,45 @@ canvas {
   .save-row > input,
   .save-row > select,
   .save-row > button { flex: 0 0 auto; width: 100%; }
+}
+
+@media (max-width: 460px) {
+  .save-row > .quick-add-label { flex: 0 0 auto; align-self: flex-start; }
+  .save-row > .date-shell { flex: 0 0 auto; }
+  .shade-intensity-row { flex-direction: row; align-items: center; }
+  .shade-intensity-row > .quick-add-label { flex: 0 0 100%; }
+}
+
+/* Fingers, on any size of screen: 44px targets, and 16px text so iPhones
+   don't zoom the page when a box is tapped. */
+@media (pointer: coarse) {
+  .icon-btn, .month-nav button, .stage-actions .fab-icon { width: 44px; height: 44px; }
+  .month-nav button { flex-basis: 44px; }
+  .save-row > button, .buttons button, .drawer select, .save-dialog select,
+  .drawer input:not([type="checkbox"]):not([type="range"]), .save-dialog input { min-height: 44px; }
+  input, select, textarea, .slot-editor input, .month-nav select { font-size: 16px; }
+}
+
+/* A phone on its side: controls go beside the calendar, which gets the height. */
+@media (max-height: 500px) and (min-width: 560px) {
+  :root { --topbar-h: 48px; --chrome-reserve: 24px; }
+  .stage { flex-direction: row; justify-content: center; padding: var(--space-3); }
+  .stage-bottom-row { display: flex; flex-direction: column; justify-content: center; gap: var(--space-3); width: 176px; }
+  .month-nav { display: grid; grid-template-columns: 1fr 1fr; justify-items: center; }
+  .month-nav select { grid-column: 1 / -1; order: -1; width: 100%; max-width: none; }
+  .stage-actions { flex-wrap: wrap; justify-content: center; justify-self: auto; }
+}
+
+/* The published-calendar banner takes its own height, so the controls stay on
+   screen below the calendar. */
+body.app { display: flex; flex-direction: column; min-height: 100dvh; }
+.layout { flex: 1; align-items: stretch; }
+.stage { min-height: 0; }
+.topbar, .view-banner { flex: 0 0 auto; }
+body.is-viewing { --chrome-reserve: 160px; }
+.view-banner { flex-wrap: nowrap; }
+@media (max-width: 640px) {
+  body.is-viewing { --chrome-reserve: 300px; }
+  .view-banner { padding: var(--space-2) var(--space-3); }
+  .view-banner button { min-height: 44px; }
 }

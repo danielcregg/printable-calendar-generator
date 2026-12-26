@@ -20,7 +20,8 @@ to install. It runs by opening `docs/index.html`, and is deployed as-is via GitH
   5-vs-6 week-row calculation, Monday-offset day placement, rendering, the generator
   UI, saved calendars and date groups, optional share/publish through the worker, and
   PDF export.
-- `index.html` / `styles.css` — the generator page.
+- `index.html` / `styles.css` — the generator page. Bump the `?v=` on its script and
+  style links when those files change.
 - `docs/vendor/jspdf.umd.min.js` — jsPDF, bundled locally so the app depends on nothing
   online. There is no package manager; to change the jsPDF version, replace this file.
 - `worker/` — optional Cloudflare Worker backing the Save & share panel's
@@ -44,6 +45,6 @@ own font rendering.
 
 Serve the `docs/` folder with any static file server, or open `docs/index.html`
 directly as a `file://` URL — both work for everything except the share/publish
-buttons, which need an http(s) origin to reach the worker. There is no automated
-test suite — verification is manual: download a PDF and walk the checklist in
-`AGENTS.md`.
+buttons, which need an http(s) origin to reach the worker. Open
+`docs/tests.html` for the tests of the pure helpers. Layout, sharing and the day editor
+are checked by hand: download a PDF and walk the checklist in `AGENTS.md`.

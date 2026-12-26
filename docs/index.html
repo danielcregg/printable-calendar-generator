@@ -3,13 +3,23 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Printable Calendar Generator</title>
+  <title>PrintCal: Printable Calendar Generator</title>
+  <meta name="description" content="Make a clean A4 wall calendar to print or save as a PDF. Irish and UK bank holidays, your own dates and teaching weeks. Free, with no account.">
+  <meta name="theme-color" content="#ffffff">
+  <link rel="icon" type="image/svg+xml" href="icon.svg">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="PrintCal: Printable Calendar Generator">
+  <meta property="og:description" content="Make a clean A4 wall calendar to print or save as a PDF, with bank holidays and your own dates.">
+  <meta property="og:image" content="https://danielcregg.is-a.dev/printable-calendar-generator/og.png">
+  <meta property="og:url" content="https://danielcregg.is-a.dev/printable-calendar-generator/">
   <!-- Optional Cloudflare Worker that powers Publish read-only + Live share.
        Blank = those buttons stay hidden. See worker/README.md for deployment. -->
   <meta name="cal-share-worker" content="https://printcal-share.daniel-cregg.workers.dev">
-  <link rel="stylesheet" href="styles.css">
-  <script defer src="vendor/jspdf.umd.min.js"></script>
-  <script defer src="app.js"></script>
+  <!-- Bump ?v= when these files change, so browsers don't pair an old copy
+       with the new page for the ten minutes GitHub Pages caches it. -->
+  <link rel="stylesheet" href="styles.css?v=20261226">
+  <script async src="vendor/jspdf.umd.min.js?v=4.2.1"></script>
+  <script defer src="app.js?v=20261226"></script>
 </head>
 <body class="app">
   <header class="topbar">
@@ -235,7 +245,7 @@
 
           <p class="hint">All entries live in the box below. Click any line to edit; advanced users can type rules directly using the syntax <code>DD-MM-YYYY | Label | rule</code>.</p>
 
-          <textarea id="customDates" rows="6" spellcheck="false" placeholder="01-09-2026 | School Starts
+          <textarea id="customDates" rows="6" aria-label="Custom dates, one per line" spellcheck="false" placeholder="01-09-2026 | School Starts
 12-11-1985 | Sam | birthday
 08-09-2026 | Bins | every 2 weeks
 15-09-2026 | Swimming | every week x 10"></textarea>
@@ -262,7 +272,7 @@
     </aside>
 
     <main class="stage">
-      <canvas id="preview" width="2246" height="1588" aria-label="Calendar preview"></canvas>
+      <canvas id="preview" width="2246" height="1588" tabindex="0" role="button" aria-label="Calendar preview"></canvas>
       <div class="stage-bottom-row">
       <div class="month-nav">
         <button id="prevMonthBtn" type="button" aria-label="Previous month">&lsaquo;</button>
@@ -293,7 +303,7 @@
           <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
         </button>
         <button class="fab-icon fab-ghost" id="openLoadBtn" type="button" title="Load calendar" aria-label="Load calendar">
-          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h15a2 2 0 0 0 1.9-1.4L23 11H7.5a2 2 0 0 0-1.9 1.4L4 20a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v2"/></svg>
         </button>
         <button class="fab-icon fab-ghost" id="downloadBtn" type="button" title="Download calendar as PDF" aria-label="Download calendar as PDF">
           <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
@@ -312,7 +322,7 @@
 
   <dialog id="dayDialog" class="day-dialog" aria-labelledby="dayDialogTitle">
     <header class="day-dialog-head">
-      <h2 id="dayDialogTitle">Day</h2>
+      <h2 id="dayDialogTitle" aria-live="polite">Day</h2>
       <button type="button" class="icon-btn" id="dayDialogClose" aria-label="Close">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
       </button>
@@ -322,6 +332,7 @@
         <canvas id="dayDialogCanvas"></canvas>
         <div class="enlarged-cell-overlay" id="dayDialogOverlay"></div>
       </div>
+      <p class="hint day-more" id="dayDialogMore" hidden></p>
     </div>
   </dialog>
 

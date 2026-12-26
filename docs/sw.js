@@ -23,8 +23,8 @@ self.addEventListener("install", () => self.skipWaiting());
 
 self.addEventListener("activate", (event) => {
   event.waitUntil((async () => {
-    // Drop every cache this origin holds (the dead PWA's offline cache).
-    const cacheNames = await caches.keys();
+    // Drop only this app's old caches: other apps share this origin.
+    const cacheNames = (await caches.keys()).filter((name) => name.startsWith("printable-calendar"));
     await Promise.all(cacheNames.map((name) => caches.delete(name)));
 
     // Remove this registration so the site goes back to a plain webpage.

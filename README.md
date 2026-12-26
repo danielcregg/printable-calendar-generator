@@ -35,14 +35,13 @@ options, add your own dates, then click **Print** to open the browser's print di
 "Save as PDF" is one of the destinations. You can save a named calendar or a reusable
 date group in your browser to load again later.
 
-To send a calendar to someone else, open the **Saved calendars** panel and choose
-**Copy share link** (the recipient pastes the URL and the calendar opens with all your
-settings restored) or **Download as file** (a `.json` file the recipient can drop in via
-**Load a file**). Both options carry the whole setup in the link or the file itself, so
+To send a calendar to someone else, press **Share** and choose **Copy link** (the
+calendar opens with all your settings restored), or press **Save** and choose **Save to
+file** (a `.json` file the recipient opens with **Load**). Both options carry the whole setup in the link or the file itself, so
 nothing is uploaded to any server.
 
 For shared sessions the app supports two more modes. They are enabled on the official
-deployment at <https://danielcregg.github.io/printable-calendar-generator/>; in any
+deployment at <https://danielcregg.is-a.dev/printable-calendar-generator/>; in any
 fork they stay hidden until that fork's owner deploys the optional Cloudflare Worker
 themselves (see [`worker/README.md`](worker/README.md) for the one-time setup):
 

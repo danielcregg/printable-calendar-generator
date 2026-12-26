@@ -416,16 +416,32 @@ function nthWeekdayOfMonth(year, monthIndex, ordinal, targetWeekday) {
   return day > daysInMonth ? null : new Date(year, monthIndex, day);
 }
 
+// The step-th date of a rule, always worked out from the start date so one
+// short month can't shift every later date (31 Jan, 28 Feb, 31 Mar). A yearly
+// 29 February falls on 1 March in ordinary years and 29 February in leap years.
+function occurrenceAt(start, rule, step) {
+  const y = start.getFullYear();
+  const m = start.getMonth();
+  const d = start.getDate();
+  const k = step * rule.n;
+  if (rule.unit === "day") return new Date(y, m, d + k);
+  if (rule.unit === "week") return new Date(y, m, d + k * 7);
+  if (rule.unit === "year") return new Date(y + k, m, d);
+  return new Date(y, m + k, Math.min(d, new Date(y, m + k + 1, 0).getDate()));
+}
+
 // Yields ISO dates of a recurrence starting at startISO. Bounded by the
 // rule's count, its until date, and the start of year + 2 (the calendar
-// only ever renders one year at a time). A hard cap of 5000 occurrences
-// guards against pathological inputs.
+// only ever renders one year at a time). MAX_RULE_STEPS (over 130 years of
+// a daily rule) ends inputs that never advance, such as "every 0 weeks".
+const MAX_RULE_STEPS = 50_000;
 function* expandRule(startISO, rule, year) {
   if (!rule) { yield startISO; return; }
   const start = new Date(startISO + "T00:00:00");
+  if (Number.isNaN(start.getTime())) return;
   const untilDate = rule.until ? new Date(rule.until + "T00:00:00") : null;
   const stopAt = new Date(year + 2, 0, 1);
-  const maxCount = Math.min(rule.count != null ? rule.count : Infinity, 5000);
+  const maxCount = rule.count != null ? rule.count : Infinity;
   const exceptions = new Set(rule.exceptions || []);
 
   // "Nth weekday of month" rules ignore the literal start date and yield
@@ -433,7 +449,7 @@ function* expandRule(startISO, rule, year) {
   if (rule.unit === "nthWeekdayOfMonth") {
     const cursor = new Date(start.getFullYear(), start.getMonth(), 1);
     let i = 0;
-    while (i < maxCount) {
+    for (let step = 0; i < maxCount && step < MAX_RULE_STEPS; step++) {
       if (cursor >= stopAt) break;
       const target = nthWeekdayOfMonth(cursor.getFullYear(), cursor.getMonth(), rule.ordinal, rule.weekday);
       if (target) {
@@ -446,17 +462,13 @@ function* expandRule(startISO, rule, year) {
     return;
   }
 
-  const current = new Date(start);
   let i = 0;
-  while (i < maxCount) {
+  for (let step = 0; i < maxCount && step < MAX_RULE_STEPS; step++) {
+    const current = occurrenceAt(start, rule, step);
     if (untilDate && current > untilDate) break;
     if (current >= stopAt) break;
     const iso = isoDate(current);
     if (!exceptions.has(iso)) { yield iso; i++; }
-    if (rule.unit === "day") current.setDate(current.getDate() + rule.n);
-    else if (rule.unit === "week") current.setDate(current.getDate() + rule.n * 7);
-    else if (rule.unit === "month") current.setMonth(current.getMonth() + rule.n);
-    else if (rule.unit === "year") current.setFullYear(current.getFullYear() + rule.n);
   }
 }
 
@@ -473,6 +485,18 @@ function formatBirthdayLabel(name, age) {
   return `${name} ${age}`;
 }
 
+// Splits an optional `colour <name>` clause out of a rule. Unknown names
+// fall back to black.
+function splitColour(ruleText) {
+  const m = ruleText.match(/\bcolou?r\s+(\w+)\b/i);
+  if (!m) return { colour: "black", rule: ruleText };
+  const name = m[1].toLowerCase();
+  return {
+    colour: Object.hasOwn(LABEL_COLOURS, name) ? name : "black",
+    rule: (ruleText.slice(0, m.index) + ruleText.slice(m.index + m[0].length)).trim(),
+  };
+}
+
 function parseCustomDates(text, year) {
   const labels = new Map();
   for (const raw of text.split(/\r?\n/)) {
@@ -481,20 +505,9 @@ function parseCustomDates(text, year) {
     const parts = line.split("|");
     const rawDate = (parts[0] || "").trim();
     const label = (parts[1] || "").trim();
-    let ruleText = parts.slice(2).join("|").trim();
     const date = parseInputDate(rawDate);
     if (!date || !label) continue;
-    // Extract optional `colour <name>` clause from the rule text. Each label
-    // line can carry its own colour; black is the default. Anything outside
-    // the LABEL_COLOURS table falls back to black.
-    let colour = "black";
-    const colourMatch = ruleText.match(/\bcolou?r\s+(\w+)\b/i);
-    if (colourMatch) {
-      const requested = colourMatch[1].toLowerCase();
-      if (LABEL_COLOURS[requested]) colour = requested;
-      ruleText = (ruleText.slice(0, colourMatch.index) +
-        ruleText.slice(colourMatch.index + colourMatch[0].length)).trim();
-    }
+    const { colour, rule: ruleText } = splitColour(parts.slice(2).join("|").trim());
     const rule = ruleText ? parseRule(ruleText) : null;
     const birthYear = rule?.birthday ? Number(date.slice(0, 4)) : null;
     for (const occ of expandRule(date, rule, year)) {
@@ -544,6 +557,12 @@ function buildLabels(year) {
   return labels;
 }
 
+// Text of a label as printed: at most 32 characters, with "…" when cut.
+const shortLabel = (text) => {
+  const chars = [...text];  // by character, so an emoji isn't cut in half
+  return chars.length > 32 ? chars.slice(0, 31).join("").trimEnd() + "…" : text;
+};
+
 // Orders a day's labels into stacked lines, top to bottom: custom dates
 // first (italic, optionally coloured), then the holiday (bold, black) at the
 // bottom. Returns an array of { text, custom: boolean }.
@@ -575,6 +594,26 @@ function autoFillTeachingDates() {
   document.getElementById("s1Break").value = isoDate(octBreak);
   document.getElementById("s2Start").value = isoDate(addDays(firstMonday(year, 0), 14));
   document.getElementById("s2Break").value = isoDate(easterBreak);
+}
+
+// Hand-edited schedules by year, so stepping to another year and back
+// doesn't throw them away. Cleared when another calendar is loaded.
+const TEACHING_DATE_IDS = ["s1Start", "s1Break", "s2Start", "s2Break"];
+const editedSchedules = new Map();
+
+function rememberTeachingDates() {
+  editedSchedules.set(
+    document.getElementById("year").value,
+    TEACHING_DATE_IDS.map((id) => document.getElementById(id).value),
+  );
+}
+
+// Shows the selected year's schedule: the edited one if there is one,
+// otherwise the automatic dates.
+function showTeachingDates() {
+  const edited = editedSchedules.get(document.getElementById("year").value);
+  if (!edited) { autoFillTeachingDates(); return; }
+  TEACHING_DATE_IDS.forEach((id, i) => { document.getElementById(id).value = edited[i]; });
 }
 
 // Maps each teaching week's Monday (ISO date) to its label, W1..W13 per
@@ -614,6 +653,31 @@ function monthHasTeachingWeeks(teachingWeeks, year, monthIndex, rows) {
     if (teachingWeeks.get(isoDate(addDays(row0Monday, r * 7)))) return true;
   }
   return false;
+}
+
+// Marks one swatch of a palette as the chosen one.
+function selectSwatch(palette, chosen) {
+  for (const sw of palette.querySelectorAll(".label-colour-swatch")) {
+    sw.classList.toggle("active", sw === chosen);
+    sw.setAttribute("aria-checked", String(sw === chosen));
+  }
+}
+
+// Single-select swatches. With a hidden input id, the pick is written there
+// (from the swatch's data-<key>) and `change` re-renders the calendar.
+function wirePalette(paletteId, inputId, key) {
+  const palette = document.getElementById(paletteId);
+  for (const sw of palette.querySelectorAll(".label-colour-swatch")) {
+    sw.setAttribute("role", "radio");
+    sw.setAttribute("aria-checked", String(sw.classList.contains("active")));
+    sw.addEventListener("click", () => {
+      selectSwatch(palette, sw);
+      if (!inputId) return;
+      const input = document.getElementById(inputId);
+      input.value = sw.dataset[key];
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  }
 }
 
 function updateTeachingPanel() {
@@ -871,7 +935,7 @@ function drawCalendar(ctx, year, monthIndex, labels, scale = 1, options = {}) {
       const slotSpacing = (rowH - 9 * scale) / slots;
       const labelMaxW = colW - 6 * scale;
       visible.forEach((item, i) => {
-        const text = item.text.slice(0, 32);
+        const text = shortLabel(item.text);
         const weight = item.custom ? "italic bold" : "bold";
         let labelPt = 12;
         ctx.font = `${weight} ${pt(labelPt, scale)}px Arial`;
@@ -950,6 +1014,31 @@ function drawCalendar(ctx, year, monthIndex, labels, scale = 1, options = {}) {
 // ============================================================================
 // PDF renderer (downloadable A4 landscape PDF, via jsPDF)
 // ============================================================================
+
+// jsPDF's built-in Helvetica only holds Western European letters; anything
+// else (ř, ł, ş, emoji) prints as the wrong characters.
+const PDF_EXTRA_CHARS = "€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ";
+function pdfFontCanShow(text) {
+  return [...text].every((ch) => ch <= "\u00ff" || PDF_EXTRA_CHARS.includes(ch));
+}
+
+// Draws such a label as a 600 dpi picture, sized like drawCalendar sizes it.
+function drawPdfLabelImage(doc, text, weight, rgb, x, baseline, maxW) {
+  const pxPerMm = 600 / 25.4;
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d");
+  const font = (size) => `${weight} ${pt(size, pxPerMm)}px Arial`;
+  ctx.font = font(12);
+  const size = 12 * Math.min(1, (maxW * pxPerMm) / ctx.measureText(text).width);
+  ctx.font = font(size);
+  const ascent = pt(size, pxPerMm) * 1.1;
+  canvas.width = Math.ceil(ctx.measureText(text).width) + 8;
+  canvas.height = Math.ceil(ascent * 1.4);
+  ctx.font = font(size);  // resizing the canvas reset it
+  ctx.fillStyle = rgbCss(rgb);
+  ctx.fillText(text, 0, ascent);
+  doc.addImage(canvas, "PNG", x, baseline - ascent / pxPerMm, canvas.width / pxPerMm, canvas.height / pxPerMm, undefined, "FAST");
+}
 
 function drawPdfMonth(doc, year, monthIndex, labels) {
   const teachingWeeks = document.getElementById("teachingWeeks").checked ? teachingWeekMap() : null;
@@ -1104,9 +1193,15 @@ function drawPdfMonth(doc, year, monthIndex, labels) {
       const slotSpacing = (rowH - 9) / slots;
       const labelMaxW = colW - 6;
       visible.forEach((item, i) => {
-        const text = item.text.slice(0, 32);
+        const text = shortLabel(item.text);
         doc.setFont("helvetica", item.custom ? "bolditalic" : "bold");
         const rgb = LABEL_COLOURS[item.colour] || LABEL_COLOURS.black;
+        const slotIndex = slots - (visible.length - 1 - i);
+        const slotBottom = y + 9 + slotIndex * slotSpacing;
+        if (!pdfFontCanShow(text)) {
+          drawPdfLabelImage(doc, text, item.custom ? "italic bold" : "bold", rgb, x + 3, slotBottom - 2, labelMaxW);
+          return;
+        }
         doc.setTextColor(...rgb);
         let fontSize = 12;
         doc.setFontSize(fontSize);
@@ -1115,8 +1210,6 @@ function drawPdfMonth(doc, year, monthIndex, labels) {
           fontSize *= labelMaxW / textW;
           doc.setFontSize(fontSize);
         }
-        const slotIndex = slots - (visible.length - 1 - i);
-        const slotBottom = y + 9 + slotIndex * slotSpacing;
         doc.text(text, x + 3, slotBottom - 2);
       });
     }
@@ -1178,6 +1271,13 @@ function drawPdfMonth(doc, year, monthIndex, labels) {
   }
 }
 
+// jsPDF loads in the background, so an early click can arrive before it.
+function pdfReady() {
+  if (window.jspdf) return true;
+  showToast("Still loading. Try again in a moment.");
+  return false;
+}
+
 // Builds the multi-page jsPDF document for the current selection — used by
 // Print, which opens it in a new tab with autoPrint. The browser's print
 // dialog includes "Save as PDF" as a destination, so this single flow
@@ -1191,10 +1291,12 @@ function buildPdfDoc() {
   // mini-calendars in a 4×3 grid.
   if (monthValue === "overview-landscape") {
     const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+    doc.setProperties({ title: `${year} calendar` });
     drawYearOverviewPdf(doc, year, labels);
     return doc;
   }
   const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+  doc.setProperties({ title: monthValue === "all" ? `${year} calendar` : `${MONTH_NAMES.en[Number(monthValue)]} ${year}` });
   const months = monthValue === "all" ? [...Array(12).keys()] : [Number(monthValue)];
   months.forEach((m, i) => {
     if (i > 0) doc.addPage("a4", "landscape");
@@ -1246,10 +1348,26 @@ function drawYearOverviewPdf(doc, year, labels) {
   }
 }
 
+// The Display and Shading choices the 12-month sheet follows. Holidays stay red
+// unless another colour is picked: with no room for labels, black would hide them.
+function miniMonthStyle() {
+  const lang = document.getElementById("language").value;
+  const colour = document.getElementById("holidayColour").value;
+  return {
+    weekdays: (WEEKDAYS[lang] || WEEKDAYS.en).map((name) => name[0]),
+    weekend: document.getElementById("shadeWeekends").checked
+      ? readShade(document.getElementById("shadeColour").value, document.getElementById("shadeIntensity").value).weekend
+      : null,
+    holiday: LABEL_COLOURS[colour === "black" ? "red" : colour] || LABEL_COLOURS.red,
+  };
+}
+
 function drawMiniMonthPdf(doc, year, monthIndex, labels, x, y, w, h, monthNames) {
+  const style = miniMonthStyle();
+  x += 3; w -= 6;  // gap between neighbouring months
   doc.setTextColor(0, 0, 0);
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(10);
+  doc.setFontSize(12);
   doc.text(monthNames[monthIndex], x + w / 2, y + 4, { align: "center" });
 
   const colW = w / 7;
@@ -1259,11 +1377,13 @@ function drawMiniMonthPdf(doc, year, monthIndex, labels, x, y, w, h, monthNames)
   const rowH = (gridBottom - gridTop) / 6;
 
   // Weekend shading band behind columns 5+6 (Sat, Sun).
-  doc.setFillColor(245, 245, 245);
-  doc.rect(x + colW * 5, gridTop, colW * 2, gridBottom - gridTop, "F");
+  if (style.weekend) {
+    doc.setFillColor(...style.weekend);
+    doc.rect(x + colW * 5, gridTop, colW * 2, gridBottom - gridTop, "F");
+  }
 
   // Weekday headers M T W T F S S
-  const weekdays = ["M", "T", "W", "T", "F", "S", "S"];
+  const weekdays = style.weekdays;
   doc.setFont("helvetica", "bold");
   doc.setFontSize(7);
   for (let d = 0; d < 7; d++) {
@@ -1275,8 +1395,7 @@ function drawMiniMonthPdf(doc, year, monthIndex, labels, x, y, w, h, monthNames)
   const first = new Date(year, monthIndex, 1);
   const firstDay = mondayIndex(first);
   const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(8);
+  doc.setFontSize(11);
   for (let day = 1; day <= daysInMonth; day++) {
     const pos = firstDay + day - 1;
     const r = Math.floor(pos / 7);
@@ -1285,7 +1404,8 @@ function drawMiniMonthPdf(doc, year, monthIndex, labels, x, y, w, h, monthNames)
     const cy = gridTop + rowH * (r + 0.5);
     const iso = isoDate(new Date(year, monthIndex, day));
     const entry = labels.get(iso);
-    doc.setTextColor(entry?.holiday ? 220 : 0, entry?.holiday ? 38 : 0, entry?.holiday ? 38 : 0);
+    doc.setFont("helvetica", entry?.holiday ? "bold" : "normal");
+    doc.setTextColor(...(entry?.holiday ? style.holiday : [0, 0, 0]));
     doc.text(String(day), cx, cy, { align: "center", baseline: "middle" });
   }
 }
@@ -1322,9 +1442,11 @@ function drawYearOverviewCanvas(ctx, year, labels) {
 }
 
 function drawMiniMonthCanvas(ctx, year, monthIndex, labels, x, y, w, h, scale, monthNames) {
+  const style = miniMonthStyle();
+  x += 3 * scale; w -= 6 * scale;  // gap between neighbouring months
   // Month name.
   ctx.fillStyle = "black";
-  ctx.font = `bold ${pt(10, scale)}px Arial`;
+  ctx.font = `bold ${pt(12, scale)}px Arial`;
   ctx.textAlign = "center";
   ctx.textBaseline = "alphabetic";
   ctx.fillText(monthNames[monthIndex], x + w / 2, y + 4 * scale);
@@ -1336,11 +1458,13 @@ function drawMiniMonthCanvas(ctx, year, monthIndex, labels, x, y, w, h, scale, m
   const rowH = (gridBottom - gridTop) / 6;
 
   // Weekend shading.
-  ctx.fillStyle = "#f5f5f5";
-  ctx.fillRect(x + colW * 5, gridTop, colW * 2, gridBottom - gridTop);
+  if (style.weekend) {
+    ctx.fillStyle = rgbCss(style.weekend);
+    ctx.fillRect(x + colW * 5, gridTop, colW * 2, gridBottom - gridTop);
+  }
 
   // Weekday headers.
-  const weekdays = ["M", "T", "W", "T", "F", "S", "S"];
+  const weekdays = style.weekdays;
   ctx.font = `bold ${pt(7, scale)}px Arial`;
   for (let d = 0; d < 7; d++) {
     ctx.fillStyle = d >= 5 ? "#777" : "#3a3a3a";
@@ -1351,7 +1475,6 @@ function drawMiniMonthCanvas(ctx, year, monthIndex, labels, x, y, w, h, scale, m
   const first = new Date(year, monthIndex, 1);
   const firstDay = mondayIndex(first);
   const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
-  ctx.font = `${pt(8, scale)}px Arial`;
   ctx.textBaseline = "middle";
   for (let day = 1; day <= daysInMonth; day++) {
     const pos = firstDay + day - 1;
@@ -1361,7 +1484,8 @@ function drawMiniMonthCanvas(ctx, year, monthIndex, labels, x, y, w, h, scale, m
     const cy = gridTop + rowH * (r + 0.5);
     const iso = isoDate(new Date(year, monthIndex, day));
     const entry = labels.get(iso);
-    ctx.fillStyle = entry?.holiday ? "#dc2626" : "black";
+    ctx.font = `${entry?.holiday ? "bold " : ""}${pt(11, scale)}px Arial`;
+    ctx.fillStyle = entry?.holiday ? rgbCss(style.holiday) : "black";
     ctx.fillText(String(day), cx, cy);
   }
 }
@@ -1381,13 +1505,14 @@ function pdfFilename(year, monthValue) {
 // Shows a confirmation toast so mobile users (who otherwise only get a
 // tiny OS-level download pill) know it worked, and disables the button
 // for 1.5 s to head off the rapid double-tap → duplicate download trap.
-function downloadCalendarPdf() {
+function downloadCalendarPdf(message) {
+  if (!pdfReady()) return;
   const doc = buildPdfDoc();
   const year = Number(document.getElementById("year").value);
   const monthValue = document.getElementById("month").value;
   const filename = pdfFilename(year, monthValue);
   doc.save(filename);
-  showToast(`Downloaded ${filename}`);
+  showToast(typeof message === "string" ? message : `Downloaded ${filename}`);
   flashDisable("downloadBtn", 1500);
 }
 
@@ -1398,7 +1523,17 @@ function downloadCalendarPdf() {
 // fallback for browsers that block cross-document print() on PDFs
 // (typically mobile Safari). doc.autoPrint() embeds the same intent into
 // the PDF itself so the fallback also surfaces the print dialog on its own.
+let clearLastPrint = () => {};
+
 function printCalendar() {
+  if (!pdfReady()) return;
+  // Browsers with no built-in PDF viewer (many phones) can't print a PDF from
+  // inside the page: the button would seem dead, so hand over the file.
+  if (navigator.pdfViewerEnabled === false) {
+    downloadCalendarPdf("Your PDF is saved. Open it, then choose Print.");
+    return;
+  }
+  clearLastPrint();
   const doc = buildPdfDoc();
   doc.autoPrint();
   const blobUrl = URL.createObjectURL(doc.output("blob"));
@@ -1422,12 +1557,11 @@ function printCalendar() {
     }, 100);
   });
 
-  // Generous cleanup window so slow printer-picker users don't lose the
-  // PDF mid-dialog.
-  setTimeout(() => {
+  // Cleaned up on the next print, so a slow printer picker never loses the PDF.
+  clearLastPrint = () => {
     URL.revokeObjectURL(blobUrl);
-    if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
-  }, 60_000);
+    iframe.remove();
+  };
 }
 
 // ============================================================================
@@ -1489,7 +1623,13 @@ function sizePreviewCanvas(canvas) {
 // Disables the prev/next arrows in full-year mode (no single month to step
 // from). The Year and Month dropdowns serve as the visual label themselves.
 function updateMonthNav() {
-  const isFullYear = document.getElementById("month").value === "all";
+  const month = document.getElementById("month").value;
+  const isFullYear = month === "all" || month.startsWith("overview");
+  const monthSelect = document.getElementById("month");
+  const shown = month === "all" ? "January, first of 12 pages," : monthSelect.selectedOptions[0]?.textContent || "";
+  document.getElementById("preview").setAttribute("aria-label",
+    `Calendar preview: ${shown} ${document.getElementById("year").value}.` +
+    (isFullYear ? "" : " Press Enter to add or edit dates."));
   document.getElementById("prevMonthBtn").disabled = isFullYear;
   document.getElementById("nextMonthBtn").disabled = isFullYear;
 }
@@ -1514,7 +1654,7 @@ function stepMonth(delta) {
   // change event (we're assigning .value directly), so the auto-fill
   // year-change listener never runs. Do it explicitly so teaching-week
   // labels stay correct for the new year.
-  if (year !== oldYear) autoFillTeachingDates();
+  if (year !== oldYear) showTeachingDates();
   renderPreview();
 }
 
@@ -1551,10 +1691,11 @@ function animateMonthSlide(direction) {
   const rect = canvas.getBoundingClientRect();
   if (!rect.width || !rect.height) { stepMonth(direction); return; }
 
-  // Snapshot the OLD canvas into a position-fixed <img> overlay.
-  const dataUrl = canvas.toDataURL("image/png");
-  const img = document.createElement("img");
-  img.src = dataUrl;
+  // Copy the OLD month into a position-fixed overlay.
+  const img = document.createElement("canvas");
+  img.width = canvas.width;
+  img.height = canvas.height;
+  img.getContext("2d").drawImage(canvas, 0, 0);
   img.style.cssText = [
     "position: fixed",
     `left: ${rect.left}px`,
@@ -1604,6 +1745,9 @@ function wireCanvasInteractions(canvas) {
   canvas.addEventListener("pointerdown", (e) => {
     swipeState.startX = e.clientX;
     swipeState.startY = e.clientY;
+    // A touch swipe is not followed by a click, so clear the flag here or it
+    // would swallow the next real tap.
+    swipeState.justSwiped = false;
   });
   canvas.addEventListener("pointerup", (e) => {
     const dx = e.clientX - swipeState.startX;
@@ -1627,6 +1771,39 @@ function wireCanvasInteractions(canvas) {
   });
 }
 
+// Keyboard route to the same things: Enter opens the day editor (on today if
+// it's in view, otherwise the 1st) and the arrow keys change month.
+function handlePreviewKey(event) {
+  if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+    event.preventDefault();
+    stepMonth(event.key === "ArrowLeft" ? -1 : 1);
+    return;
+  }
+  if (event.key !== "Enter" && event.key !== " ") return;
+  event.preventDefault();
+  const month = document.getElementById("month").value;
+  if (month === "all" || month.startsWith("overview")) return;
+  const year = Number(document.getElementById("year").value);
+  const today = new Date();
+  const inView = today.getFullYear() === year && today.getMonth() === Number(month);
+  openDayDialog(isoDate(inView ? today : new Date(year, Number(month), 1)));
+}
+
+// Left/right arrows move the day editor to the day before or after, within
+// the month, unless a label is being typed.
+function handleDayDialogKey(event) {
+  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+  if (event.target instanceof HTMLInputElement) return;
+  const dialog = document.getElementById("dayDialog");
+  const current = new Date(dialog.dataset.date + "T00:00:00");
+  const next = addDays(current, event.key === "ArrowLeft" ? -1 : 1);
+  event.preventDefault();
+  if (next.getMonth() !== current.getMonth()) return;
+  dialog.dataset.date = isoDate(next);
+  renderDayDialogCell();
+  document.getElementById("dayDialogClose").focus();
+}
+
 function handlePreviewClick(event) {
   // Day-cell clicks are only meaningful in single-month mode. In Print Year
   // and year-at-a-glance modes the cells are either non-existent or too
@@ -1638,12 +1815,18 @@ function handlePreviewClick(event) {
   const scale = canvas.width / 297;
   const cx = (event.clientX - rect.left) * (canvas.width / rect.width);
   const cy = (event.clientY - rect.top) * (canvas.height / rect.height);
-  const { gridX, gridY, gridW, gridH } = layout(scale);
-  if (cx < gridX || cx > gridX + gridW || cy < gridY || cy > gridY + gridH) return;
-
   const year = Number(document.getElementById("year").value);
   const monthIndex = Number(monthValue);
   const rows = monthRows(year, monthIndex);
+  // Same grid as drawCalendar, including the teaching-week gutter.
+  const teaching = document.getElementById("teachingWeeks").checked ? teachingWeekMap() : null;
+  const gutter = monthHasTeachingWeeks(teaching, year, monthIndex, rows) ? 13 * scale : 0;
+  const base = layout(scale);
+  const { gridY, gridH } = base;
+  const gridX = base.gridX + gutter;
+  const gridW = base.gridW - gutter;
+  if (cx < gridX || cx > gridX + gridW || cy < gridY || cy > gridY + gridH) return;
+
   const colW = gridW / 7;
   const rowH = gridH / rows;
   const col = Math.floor((cx - gridX) / colW);
@@ -1680,8 +1863,8 @@ function handlePreviewClick(event) {
 function drawCellOnCanvas(canvas, year, monthIndex, day, entry, options) {
   const ctx = canvas.getContext("2d");
   const rows = monthRows(year, monthIndex);
-  const cellMmW = 39.6;                       // colW = (297 - 2*7) / 7
-  const cellMmH = rows === 6 ? 28 : 33.6;     // rowH = (210 - 2*7 - 22) / rows
+  const cellMmW = layout().gridW / 7;
+  const cellMmH = layout().gridH / rows;
   const scale = Math.min(canvas.width / cellMmW, canvas.height / cellMmH);
   const cellW = cellMmW * scale;
   const cellH = cellMmH * scale;
@@ -1754,7 +1937,7 @@ function drawCellOnCanvas(canvas, year, monthIndex, day, entry, options) {
   const slotSpacing = (cellH - 9 * scale) / slots;
   const labelMaxW = cellW - 6 * scale;
   visible.forEach((item, i) => {
-    const text = item.text.slice(0, 32);
+    const text = shortLabel(item.text);
     const weight = item.custom ? "italic bold" : "bold";
     let labelPt = 12;
     ctx.font = `${weight} ${pt(labelPt, scale)}px Arial`;
@@ -1793,7 +1976,11 @@ function parseCustomDateLine(line) {
   // `date` is the normalised ISO date for lookups. `rawDate` preserves the
   // user's original format (ISO or Irish) so addExceptionToRecurrence can
   // write the line back without surprising them by changing styles.
-  return { date, rawDate: parts[0], label: parts[1], rule: parts.slice(2).join("|") || null };
+  const rule = parts.slice(2).join("|") || null;
+  const split = splitColour(rule || "");
+  // `recurs` is the parsed rule, or null for a one-off (plain, coloured, or
+  // with a rule we can't read, which also prints once).
+  return { date, rawDate: parts[0], label: parts[1], rule, colour: split.colour, recurs: parseRule(split.rule) };
 }
 
 // Index of the textarea line that defines a one-off entry for (date, label),
@@ -1803,7 +1990,7 @@ function findOneOffLineIndex(date, label) {
   const lines = document.getElementById("customDates").value.split("\n");
   for (let i = 0; i < lines.length; i++) {
     const parsed = parseCustomDateLine(lines[i]);
-    if (parsed && parsed.date === date && parsed.label === label && !parsed.rule) {
+    if (parsed && parsed.date === date && parsed.label === label && !parsed.recurs) {
       return i;
     }
   }
@@ -1819,11 +2006,13 @@ function findRecurringSource(date, label) {
   const year = Number(date.slice(0, 4));
   for (let i = 0; i < lines.length; i++) {
     const parsed = parseCustomDateLine(lines[i]);
-    if (!parsed || parsed.label !== label || !parsed.rule) continue;
-    const rule = parseRule(parsed.rule);
-    if (!rule) continue;
-    for (const occ of expandRule(parsed.date, rule, year)) {
-      if (occ === date) return { index: i, parsed, rule };
+    if (!parsed || !parsed.recurs) continue;
+    const shown = parsed.recurs.birthday
+      ? formatBirthdayLabel(parsed.label, year - Number(parsed.date.slice(0, 4)))
+      : parsed.label;
+    if (shown !== label) continue;
+    for (const occ of expandRule(parsed.date, parsed.recurs, year)) {
+      if (occ === date) return { index: i, parsed };
       if (occ > date) break;  // expansion is monotonic — no later match possible
     }
   }
@@ -1939,8 +2128,7 @@ function renderDayDialogCell() {
   // text on high-DPI screens.
   const wrap = document.getElementById("dayDialogWrap");
   const canvas = document.getElementById("dayDialogCanvas");
-  const cellMmH = rows === 6 ? 28 : 33.6;
-  const aspect = 39.6 / cellMmH;
+  const aspect = (layout().gridW / 7) / (layout().gridH / rows);
   const cssWidth = wrap.clientWidth || 480;
   const cssHeight = cssWidth / aspect;
   const dpr = window.devicePixelRatio || 1;
@@ -1970,6 +2158,12 @@ function renderDayDialogCell() {
   const slots = baseGuideLines(rows) + 1;
   const visible = stack.slice(-slots);
   const firstVisibleSlot = slots - visible.length + 1;
+  const hidden = stack.length - visible.length;
+  const more = document.getElementById("dayDialogMore");
+  if (more) {
+    more.hidden = hidden === 0;
+    more.textContent = `${hidden} more on this day won't fit on the page. Edit them under Custom dates in the menu.`;
+  }
   for (const rect of result.slotRects) {
     const slotIndex = rect.slotIndex;
     const indexInVisible = slotIndex - firstVisibleSlot;
@@ -1998,20 +2192,20 @@ function buildSlotHit(date, item, rect, dpr) {
   if (!item.custom) {
     hit.classList.add("readonly");
     hit.title = "Public holiday";
+    hit.setAttribute("aria-label", `${item.text}, public holiday`);
     return hit;
   }
 
+  hit.setAttribute("aria-label", `Edit ${item.text}`);
   // A custom-date label can come from a one-off line OR a recurring rule.
   // Both are editable; the source object tells the editor what to do on save.
-  const oneoffIndex = findOneOffLineIndex(date, item.text);
-  if (oneoffIndex >= 0) {
-    hit.addEventListener("click", () => beginSlotEdit(hit, item.text, { type: "oneoff", index: oneoffIndex }));
+  if (findOneOffLineIndex(date, item.text) >= 0) {
+    hit.addEventListener("click", () => beginSlotEdit(hit, item.text, item));
     return hit;
   }
-  const recurring = findRecurringSource(date, item.text);
-  if (recurring) {
+  if (findRecurringSource(date, item.text)) {
     hit.title = "Editing only this occurrence of a recurring entry";
-    hit.addEventListener("click", () => beginSlotEdit(hit, item.text, { type: "recurring", index: recurring.index }));
+    hit.addEventListener("click", () => beginSlotEdit(hit, item.text, item));
     return hit;
   }
 
@@ -2050,18 +2244,24 @@ function beginSlotEdit(hitButton, currentValue, source) {
   const commit = () => {
     if (committed) return;
     committed = true;
-    const next = input.value.trim();
-    if (!source) {
-      if (next !== "") appendCustomDateLine(`${displayDate} | ${next}`);
-    } else if (source.type === "oneoff") {
-      if (next === "") replaceCustomDateLine(source.index, "");
-      else if (next !== currentValue) replaceCustomDateLine(source.index, `${displayDate} | ${next}`);
-    } else if (source.type === "recurring" && next !== currentValue) {
-      // Override one occurrence: skip it in the rule, then add a one-off
-      // line for any replacement text the user typed. Leaving the input
-      // blank just skips the date silently.
-      addExceptionToRecurrence(source.index, date);
-      if (next !== "") appendCustomDateLine(`${displayDate} | ${next}`);
+    // "|" separates the fields of a line, so it can't be part of a label.
+    const next = input.value.trim().replaceAll("|", "/");
+    if (next !== currentValue) {
+      const colour = source && source.colour !== "black" ? ` | colour ${source.colour}` : "";
+      // Find the line again now rather than trusting an index from when the
+      // dialog was drawn: a live-share update may have moved it since.
+      const index = source ? findOneOffLineIndex(date, currentValue) : -1;
+      if (index >= 0) {
+        const { rule } = parseCustomDateLine(document.getElementById("customDates").value.split("\n")[index]);
+        replaceCustomDateLine(index, next && `${displayDate} | ${next}${rule ? ` | ${rule}` : ""}`);
+      } else {
+        // Override one occurrence: skip it in the rule, then add a one-off
+        // line for any replacement text the user typed. Leaving the input
+        // blank just skips the date silently.
+        const recurring = source && findRecurringSource(date, currentValue);
+        if (recurring) addExceptionToRecurrence(recurring.index, date);
+        if (next !== "") appendCustomDateLine(`${displayDate} | ${next}${colour}`);
+      }
     }
     renderDayDialogCell();
   };
@@ -2121,11 +2321,12 @@ function addRecurringDate() {
   document.getElementById("recurLabel").value = "";
   document.getElementById("recurCount").value = "";
   document.getElementById("recurUntil").value = "";
+  document.getElementById("recurFreq").value = "";
+  document.getElementById("recurEnd").value = "forever";
+  updateQuickAddVisibility();
   // Reset the swatch picker to Black for the next entry.
-  for (const sw of document.querySelectorAll("#recurColourPalette .label-colour-swatch")) {
-    sw.classList.toggle("active", sw.dataset.colour === "black");
-    sw.setAttribute("aria-checked", String(sw.dataset.colour === "black"));
-  }
+  const palette = document.getElementById("recurColourPalette");
+  selectSwatch(palette, palette.querySelector('[data-colour="black"]'));
 }
 
 // Show/hide the contextual sub-controls in the quick-add form:
@@ -2193,10 +2394,21 @@ function currentSettings() {
   };
 }
 
-function applySettings(settings) {
-  const savedYear = Number(settings.year);
+// Used for any field missing from an old save or a hand-made file.
+const DEFAULT_SETTINGS = {
+  month: "0", country: "IE", shadeWeekends: true, zebraWeeks: false, zebraColumns: false,
+  guideLines: true, fullDayNames: false, teachingWeeks: false, customDates: "",
+};
+
+function applySettings(saved, view = {}) {
+  const settings = { ...DEFAULT_SETTINGS, ...saved };
+  // `view` keeps this device on its own year and month during live updates.
+  const savedYear = Number(view.year ?? settings.year);
   document.getElementById("year").value = savedYear >= MIN_YEAR && savedYear <= MAX_YEAR ? String(savedYear) : String(MIN_YEAR);
-  document.getElementById("month").value = settings.month;
+  const monthSelect = document.getElementById("month");
+  monthSelect.value = view.month ?? settings.month;
+  // Older saves can hold the removed portrait overview.
+  if (monthSelect.value === "") monthSelect.value = String(settings.month).startsWith("overview") ? "overview-landscape" : "0";
   document.getElementById("country").value = settings.country;
   document.getElementById("shadeWeekends").checked = settings.shadeWeekends;
   document.getElementById("zebraWeeks").checked = settings.zebraWeeks;
@@ -2204,33 +2416,24 @@ function applySettings(settings) {
   document.getElementById("guideLines").checked = settings.guideLines;
   document.getElementById("fullDayNames").checked = settings.fullDayNames;
   document.getElementById("teachingWeeks").checked = settings.teachingWeeks;
-  if (settings.s1Start) {
-    document.getElementById("s1Start").value = settings.s1Start;
-    document.getElementById("s1Break").value = settings.s1Break;
-    document.getElementById("s2Start").value = settings.s2Start;
-    document.getElementById("s2Break").value = settings.s2Break;
-  } else {
-    autoFillTeachingDates();
+  // A saved schedule belongs to its own year: a 2026 calendar opened in 2027
+  // needs 2027's dates, or no week numbers would appear.
+  const schedule = TEACHING_DATE_IDS.map((id) => settings[id] || "");
+  if (schedule.some((date) => date.startsWith(String(settings.year)))) {
+    editedSchedules.set(String(settings.year), schedule);
   }
+  showTeachingDates();
   const loadedShade = settings.shadeColour || "grey";
   document.getElementById("shadeColour").value = loadedShade;
   document.getElementById("shadeIntensity").value =
     settings.shadeIntensity != null ? String(settings.shadeIntensity) : "50";
-  // Sync the swatch palette's active marker to match the loaded value so the
-  // visual state lines up with the hidden input that downstream renderers read.
-  for (const sw of document.querySelectorAll("#shadeColourPalette .label-colour-swatch")) {
-    const matches = sw.dataset.shade === loadedShade;
-    sw.classList.toggle("active", matches);
-    sw.setAttribute("aria-checked", String(matches));
-  }
+  const shadePalette = document.getElementById("shadeColourPalette");
+  selectSwatch(shadePalette, shadePalette.querySelector(`[data-shade="${CSS.escape(loadedShade)}"]`));
   updateShadeSwatches();
   const loadedHoliday = settings.holidayColour || "black";
   document.getElementById("holidayColour").value = loadedHoliday;
-  for (const sw of document.querySelectorAll("#holidayColourPalette .label-colour-swatch")) {
-    const matches = sw.dataset.colour === loadedHoliday;
-    sw.classList.toggle("active", matches);
-    sw.setAttribute("aria-checked", String(matches));
-  }
+  const holidayPalette = document.getElementById("holidayColourPalette");
+  selectSwatch(holidayPalette, holidayPalette.querySelector(`[data-colour="${CSS.escape(loadedHoliday)}"]`));
   document.getElementById("notesArea").checked = !!settings.notesArea;
   document.getElementById("language").value = settings.language || "en";
   document.getElementById("customDates").value = settings.customDates;
@@ -2290,16 +2493,18 @@ function saveCalendar() {
   if (!name) {
     window.alert("Enter a name for this calendar.");
     nameInput.focus();
-    return;
+    return false;
   }
   const all = readSavedCalendars();
-  if (all[name] && !window.confirm(`Replace the saved calendar "${name}"?`)) return;
+  if (all[name] && !window.confirm(`Replace the saved calendar "${name}"?`)) return false;
   all[name] = currentSettings();
   if (!writeSavedCalendars(all)) {
     window.alert("Could not save — this browser's storage is full or unavailable.");
-    return;
+    return false;
   }
   refreshSavedList(name);
+  showToast(`Saved "${name}" in this browser`);
+  return true;
 }
 
 function loadCalendar() {
@@ -2307,6 +2512,7 @@ function loadCalendar() {
   if (!name) return;
   const settings = readSavedCalendars()[name];
   if (!settings) return;
+  editedSchedules.clear();
   applySettings(settings);
   document.getElementById("calendarName").value = name;
 }
@@ -2366,11 +2572,17 @@ function deleteGroup() {
 // Setup drawer (the mobile slide-in menu)
 // ============================================================================
 
+// Keeps Tab inside the open drawer instead of wandering the page behind it.
+function setPageInert(inert) {
+  for (const selector of [".topbar", ".stage"]) document.querySelector(selector).inert = inert;
+}
+
 function openDrawer() {
   document.getElementById("drawer").classList.add("open");
   document.getElementById("scrim").classList.add("show");
   document.getElementById("menuBtn").setAttribute("aria-expanded", "true");
   document.body.classList.add("drawer-open");
+  setPageInert(true);
   document.getElementById("drawerCloseBtn").focus();
 }
 
@@ -2379,6 +2591,8 @@ function closeDrawer() {
   document.getElementById("scrim").classList.remove("show");
   document.getElementById("menuBtn").setAttribute("aria-expanded", "false");
   document.body.classList.remove("drawer-open");
+  setPageInert(false);
+  document.getElementById("menuBtn").focus({ preventScroll: true });
 }
 
 function toggleDrawer() {
@@ -2437,9 +2651,13 @@ function buildSharePayload() {
   };
 }
 
-function applySharePayload(payload) {
+function applySharePayload(payload, { keepView = false } = {}) {
   if (!payload || payload.v !== SHARE_VERSION || !payload.settings) return false;
-  applySettings(payload.settings);
+  const view = keepView
+    ? { year: document.getElementById("year").value, month: document.getElementById("month").value }
+    : {};
+  if (!keepView) editedSchedules.clear();
+  applySettings(payload.settings, view);
   if (payload.name) document.getElementById("calendarName").value = payload.name;
   return true;
 }
@@ -2502,9 +2720,8 @@ function loadFromHashIfPresent() {
   let applied = false;
   try {
     applied = applySharePayload(JSON.parse(shareDecode(encoded)));
-  } catch {
-    // Malformed share data — leave the defaults in place rather than crash.
-  }
+  } catch { /* malformed or cut-off link: handled below */ }
+  if (!applied) showToast("That calendar link is incomplete. Ask for it again, or for the file.");
   history.replaceState(null, "", location.pathname + location.search);
   return applied;
 }
@@ -2539,6 +2756,10 @@ const liveState = {
   inFlightPull: false,
   applyingRemote: false,
   lastSyncAt: 0,
+  ready: false,     // true once we hold the shared copy; nothing is sent before that
+  keepView: false,  // after the first pull, updates leave our own year/month alone
+  sharedKey: "",    // the shared content (all but year/month) as last sent or received
+  session: 0,       // bumped on every start/stop so late replies are ignored
 };
 
 // Matches the worker's deriveReadId so the owner can derive a viewer URL
@@ -2575,32 +2796,41 @@ function liveShareViewEndpoint(readId) {
 
 async function liveSharePull() {
   if (!liveState.id) return;
-  if (liveState.mode === "publish") return;        // publisher is the source of truth
-  if (liveState.mode === "live" && liveState.pushTimer) return;  // skip while local push pending
+  if (liveState.mode === "publish" && liveState.ready) return;  // publisher is the source of truth
+  if (liveState.pushTimer) return;  // skip while local push pending
   if (liveState.inFlightPull) return;
+  const session = liveState.session;
   liveState.inFlightPull = true;
   try {
     const endpoint = liveState.mode === "view"
       ? liveShareViewEndpoint(liveState.id)
       : liveShareWriteEndpoint(liveState.id);
     const res = await fetch(endpoint, { cache: "no-store" });
+    if (session !== liveState.session) return;
     if (res.status === 404) {
-      // For live mode, push our current state so the recipient sees
-      // something. For view mode, the publisher hasn't shared anything yet.
-      if (liveState.mode === "live") await liveSharePush();
-      else setLiveStatus("Waiting for publisher", true);
+      // KV can answer 404 for up to a minute after a calendar is first
+      // shared, so only a device that already holds the calendar may write.
+      if (liveState.mode === "live" && liveState.ready) await liveSharePush();
+      else setLiveStatus(liveState.mode === "view" ? "Waiting for publisher" : "Not found yet", true);
       return;
     }
     if (!res.ok) { setLiveStatus("Error", true); return; }
     const data = await res.json();
+    // Stopped, or something was typed here, while this reply was on its way.
+    if (session !== liveState.session || liveState.pushTimer) return;
+    liveState.ready = true;
     if (!data || typeof data.ts !== "number" || data.ts <= liveState.lastServerTs) {
       setLiveStatus(liveSyncedRecency());
       return;
     }
     if (data.payload) {
       liveState.applyingRemote = true;
-      try { applySharePayload(data.payload); }
+      try { applySharePayload(data.payload, { keepView: liveState.keepView }); }
       finally { liveState.applyingRemote = false; }
+      liveState.keepView = true;
+      liveState.sharedKey = sharedContentKey();
+      const dialog = document.getElementById("dayDialog");
+      if (dialog.open && !dialog.querySelector(".slot-editor")) renderDayDialogCell();
     }
     liveState.lastServerTs = data.ts;
     liveState.lastSyncAt = Date.now();
@@ -2614,35 +2844,54 @@ async function liveSharePull() {
 
 async function liveSharePush() {
   if (!liveState.id) return;
-  if (liveState.mode === "view") return;  // viewers never write
-  const ts = Date.now();
+  if (liveState.mode === "view" || !liveState.ready) return;
+  const session = liveState.session;
+  // Always later than the last version seen, even if this device's clock is slow.
+  const ts = Math.max(Date.now(), liveState.lastServerTs + 1);
   const body = JSON.stringify({ ts, payload: buildSharePayload() });
+  liveState.sharedKey = sharedContentKey();
   try {
     const res = await fetch(liveShareWriteEndpoint(liveState.id), {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body,
+      keepalive: body.length < 60_000,  // lets it finish if the tab is closing
     });
-    if (!res.ok) { setLiveStatus("Error", true); return; }
-    liveState.lastServerTs = ts;
+    if (session !== liveState.session) return;
+    if (!res.ok) { setLiveStatus("Error", true); liveShareRetryPush(); return; }
+    liveState.lastServerTs = Math.max(liveState.lastServerTs, ts);
     liveState.lastSyncAt = Date.now();
     setLiveStatus(liveSyncedRecency());
   } catch {
+    if (session !== liveState.session) return;
     setLiveStatus("Offline", true);
+    liveShareRetryPush();
   }
+}
+
+// A failed push is tried again; pulls wait while it is pending, so another
+// device's version can't replace the unsent edit.
+function liveShareRetryPush() {
+  if (liveState.pushTimer) return;
+  liveState.pushTimer = setTimeout(liveShareFlush, 10_000);
+}
+
+// Sends a pending edit now instead of waiting for its timer.
+function liveShareFlush() {
+  clearTimeout(liveState.pushTimer);
+  liveState.pushTimer = null;
+  liveSharePush();
 }
 
 // Debounced from renderPreview: any user-driven change waits 1.5 s for
 // keystrokes to settle and then pushes the whole payload. Viewer mode is
 // a no-op — recipients' local edits never reach the server.
 function liveShareSchedulePush() {
-  if (!liveState.id || liveState.applyingRemote) return;
+  if (!liveState.id || !liveState.ready || liveState.applyingRemote) return;
   if (liveState.mode === "view") return;
+  if (!liveState.pushTimer && sharedContentKey() === liveState.sharedKey) return;
   clearTimeout(liveState.pushTimer);
-  liveState.pushTimer = setTimeout(() => {
-    liveState.pushTimer = null;
-    liveSharePush();
-  }, LIVE_PUSH_DEBOUNCE_MS);
+  liveState.pushTimer = setTimeout(liveShareFlush, LIVE_PUSH_DEBOUNCE_MS);
 }
 
 function liveSyncedRecency() {
@@ -2682,43 +2931,47 @@ function setLiveModeUi(mode) {
   document.body.classList.toggle("is-viewing", mode === "view");
 }
 
-function liveShareStart(id, { pushInitial }) {
-  liveState.mode = "live";
-  liveState.id = id;
-  liveState.lastServerTs = 0;
-  liveState.lastSyncAt = 0;
-  setLiveModeUi("live");
-  setLiveStatus("Connecting…");
-  setLiveUrlParams({ live: id });
-  if (pushInitial) liveSharePush();
+// Everything that counts as an edit. Looking at another month doesn't, so it
+// isn't sent: it would cost a write and could undo someone's fresh edit.
+function sharedContentKey() {
+  const { year, month, s1Start, s1Break, s2Start, s2Break, ...rest } = currentSettings();
+  return JSON.stringify([rest, [...editedSchedules].sort()]);
+}
+
+// Common start for all three modes. `ready` is false when joining something
+// that already exists, which holds back every write until it has been read.
+function beginSession(mode, id, ready, status) {
+  clearInterval(liveState.pullTimer);
+  clearTimeout(liveState.pushTimer);
+  Object.assign(liveState, {
+    mode, id, ready, keepView: false, lastServerTs: 0, lastSyncAt: 0, pushTimer: null,
+    session: liveState.session + 1,
+  });
+  setLiveModeUi(mode);
+  setLiveStatus(status);
+  setLiveUrlParams({ [mode]: id });
+  if (ready) liveSharePush();
   else liveSharePull();
   liveState.pullTimer = setInterval(liveSharePull, LIVE_POLL_MS);
 }
 
-function publishStart(writeId) {
-  liveState.mode = "publish";
-  liveState.id = writeId;
-  liveState.lastServerTs = 0;
-  liveState.lastSyncAt = 0;
-  setLiveModeUi("publish");
-  setLiveStatus("Publishing…");
-  setLiveUrlParams({ publish: writeId });
-  liveSharePush();  // initial push so a viewer URL works immediately
+function liveShareStart(id, { pushInitial }) {
+  beginSession("live", id, pushInitial, "Connecting…");
+}
+
+// `resume` = the owner reopened their ?publish= link: load what viewers see
+// first, so a blank page can't replace it.
+function publishStart(writeId, { resume = false } = {}) {
+  beginSession("publish", writeId, !resume, resume ? "Loading…" : "Publishing…");
 }
 
 function viewStart(readId) {
-  liveState.mode = "view";
-  liveState.id = readId;
-  liveState.lastServerTs = 0;
-  liveState.lastSyncAt = 0;
-  setLiveModeUi("view");
-  setLiveStatus("Loading…");
-  setLiveUrlParams({ view: readId });
-  liveSharePull();
-  liveState.pullTimer = setInterval(liveSharePull, LIVE_POLL_MS);
+  beginSession("view", readId, false, "Loading…");
 }
 
 function liveShareStop() {
+  if (liveState.pushTimer) liveSharePush();  // don't drop the last edit
+  liveState.session += 1;
   clearInterval(liveState.pullTimer);
   clearTimeout(liveState.pushTimer);
   liveState.mode = "off";
@@ -2785,6 +3038,11 @@ function wireLiveShare() {
     liveShareStop();
   });
 
+  // Send a pending edit as soon as the tab is hidden or closed.
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden" && liveState.pushTimer) liveShareFlush();
+  });
+
   // Pick up an incoming shared-session URL on load.
   const url = new URL(location.href);
   const liveId = url.searchParams.get("live");
@@ -2792,7 +3050,7 @@ function wireLiveShare() {
   const viewId = url.searchParams.get("view");
   const valid = (s) => s && /^[A-Za-z0-9_-]{16,40}$/.test(s);
   if (valid(liveId))         liveShareStart(liveId, { pushInitial: false });
-  else if (valid(publishId)) publishStart(publishId);
+  else if (valid(publishId)) publishStart(publishId, { resume: true });
   else if (valid(viewId))    viewStart(viewId);
   else if (liveId || publishId || viewId) setLiveUrlParams({});
 }
@@ -2808,15 +3066,6 @@ function wireLiveShare() {
 // ignored. After applying, both params are stripped from the address bar
 // (other params are preserved).
 // ============================================================================
-// Set to true when the page was opened via ?d=YYYY-MM-DD (i.e. a widget tap or
-// other deep link that immediately opens the day editor). When the day editor
-// later closes, we navigate history.back() so the TWA host activity finishes
-// and the user lands back on their home screen — otherwise they'd be left
-// staring at the calendar behind the dismissed dialog, having to back out
-// manually. Reset to false on first use so subsequent in-app dialog opens
-// behave normally.
-let openedViaDeepLink = false;
-
 function loadFromQueryIfPresent() {
   const url = new URL(location.href);
   const rawMonth = url.searchParams.get("m");
@@ -2869,11 +3118,12 @@ function loadFromQueryIfPresent() {
       monthSelect.value = String(targetMonth);
       changed = true;
     }
-    if (changed) renderPreview();
-    if (openDayIso) {
-      openedViaDeepLink = true;
-      openDayDialog(openDayIso);
+    if (changed) {
+      showTeachingDates();
+      renderPreview();
     }
+    liveState.keepView = true;  // a later first pull must not move off this month
+    if (openDayIso) openDayDialog(openDayIso);
   }
 
   // Strip ?m and ?d from the URL but keep everything else (?live, ?view, …).
@@ -2889,8 +3139,9 @@ function loadFromQueryIfPresent() {
 // pointing at the canvas with "Tap any day to add a reminder". Dismissed on
 // the first canvas click or after 6 s.
 function showCoachBubble() {
-  if (localStorage.getItem("printcal-coached")) return;
+  if (readStore("printcal-coached") === 1) return;
   if (document.body.classList.contains("is-viewing")) return;  // viewers can't edit
+  if (document.body.classList.contains("drawer-open") || document.querySelector("dialog[open]")) return;
 
   const canvas = document.getElementById("preview");
   const bubble = document.getElementById("coachBubble");
@@ -2910,12 +3161,12 @@ function showCoachBubble() {
       bubble.hidden = true;
       bubble.classList.remove("coach-fade-out");
     }, 260);
-    localStorage.setItem("printcal-coached", "1");
-    canvas.removeEventListener("click", dismiss);
+    writeStore("printcal-coached", 1);
+    document.removeEventListener("pointerdown", dismiss);
     clearTimeout(autoTimer);
   };
 
-  canvas.addEventListener("click", dismiss);
+  document.addEventListener("pointerdown", dismiss);
   const autoTimer = setTimeout(dismiss, 6000);
 }
 
@@ -2939,16 +3190,9 @@ window.addEventListener("DOMContentLoaded", () => {
   // Preview controls.
   document.getElementById("printBtn").addEventListener("click", printCalendar);
   wireCanvasInteractions(document.getElementById("preview"));
+  document.getElementById("preview").addEventListener("keydown", handlePreviewKey);
+  document.getElementById("dayDialog").addEventListener("keydown", handleDayDialogKey);
   document.getElementById("dayDialogClose").addEventListener("click", closeDayDialog);
-  // When the day editor closes — by X button, backdrop click, ESC key, or
-  // programmatic close — and we got here via a widget deep link, navigate
-  // history back so the TWA finishes and the user returns to the launcher.
-  document.getElementById("dayDialog").addEventListener("close", () => {
-    if (openedViaDeepLink) {
-      openedViaDeepLink = false;
-      history.back();
-    }
-  });
   // Click on the backdrop (outside the dialog box) closes the dialog.
   document.getElementById("dayDialog").addEventListener("click", (event) => {
     if (event.target.id === "dayDialog") closeDayDialog();
@@ -3004,12 +3248,20 @@ window.addEventListener("DOMContentLoaded", () => {
     const btn = document.getElementById(buttonId);
     let holdTimer = null;
     let cycleInterval = null;
+    let cycled = false;
+    // Letting go after a long press also fires a click; don't count it.
+    btn.addEventListener("click", (event) => {
+      if (cycled) event.stopImmediatePropagation();
+      cycled = false;
+    }, true);
     const stop = () => {
       clearTimeout(holdTimer); holdTimer = null;
       clearInterval(cycleInterval); cycleInterval = null;
     };
     btn.addEventListener("pointerdown", () => {
+      cycled = false;
       holdTimer = setTimeout(() => {
+        cycled = true;
         cycleInterval = setInterval(() => stepMonth(direction), 130);
       }, 450);
     });
@@ -3022,13 +3274,10 @@ window.addEventListener("DOMContentLoaded", () => {
 
   // Drawer (hamburger menu) controls.
   document.getElementById("menuBtn").addEventListener("click", toggleDrawer);
-  document.getElementById("drawerCloseBtn").addEventListener("click", () => {
-    closeDrawer();
-    document.getElementById("menuBtn").focus();
-  });
+  document.getElementById("drawerCloseBtn").addEventListener("click", closeDrawer);
   document.getElementById("scrim").addEventListener("click", closeDrawer);
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") closeDrawer();
+    if (event.key === "Escape" && document.getElementById("drawer").classList.contains("open")) closeDrawer();
   });
 
   // Drawer accordion: one section open at a time. The native <details>
@@ -3048,8 +3297,7 @@ window.addEventListener("DOMContentLoaded", () => {
   // deleteCalendar are wrapped to also close the parent dialog on success
   // so the user lands back on the calendar after the action they came for.
   document.getElementById("saveBtn").addEventListener("click", () => {
-    saveCalendar();
-    document.getElementById("saveDialog").close();
+    if (saveCalendar()) document.getElementById("saveDialog").close();
   });
   document.getElementById("loadBtn").addEventListener("click", () => {
     loadCalendar();
@@ -3087,117 +3335,52 @@ window.addEventListener("DOMContentLoaded", () => {
   // Custom-date quick-add form.
   document.getElementById("recurAddBtn").addEventListener("click", addRecurringDate);
   document.getElementById("recurFreq").addEventListener("change", updateQuickAddVisibility);
-  // Colour palette: single-select swatches, one active at a time.
-  const palette = document.getElementById("recurColourPalette");
-  if (palette) {
-    for (const sw of palette.querySelectorAll(".label-colour-swatch")) {
-      sw.setAttribute("role", "radio");
-      sw.setAttribute("aria-checked", String(sw.classList.contains("active")));
-      sw.addEventListener("click", () => {
-        for (const other of palette.querySelectorAll(".label-colour-swatch")) {
-          other.classList.remove("active");
-          other.setAttribute("aria-checked", "false");
-        }
-        sw.classList.add("active");
-        sw.setAttribute("aria-checked", "true");
-      });
-    }
-  }
-  // Shading-colour palette: writes its value to the hidden #shadeColour
-  // input + fires `change` so the existing render-trigger pipeline picks it
-  // up without any other code path changing.
-  const shadePalette = document.getElementById("shadeColourPalette");
-  if (shadePalette) {
-    for (const sw of shadePalette.querySelectorAll(".label-colour-swatch")) {
-      sw.setAttribute("role", "radio");
-      sw.setAttribute("aria-checked", String(sw.classList.contains("active")));
-      sw.addEventListener("click", () => {
-        for (const other of shadePalette.querySelectorAll(".label-colour-swatch")) {
-          other.classList.remove("active");
-          other.setAttribute("aria-checked", "false");
-        }
-        sw.classList.add("active");
-        sw.setAttribute("aria-checked", "true");
-        const hidden = document.getElementById("shadeColour");
-        hidden.value = sw.dataset.shade;
-        hidden.dispatchEvent(new Event("change", { bubbles: true }));
-      });
-    }
-  }
+  wirePalette("recurColourPalette");
+  wirePalette("shadeColourPalette", "shadeColour", "shade");
   // Swatch previews track the intensity slider so users see what they'd
   // actually get on the calendar before picking a colour. `input` fires
   // continuously while dragging — repainting four swatches is cheap.
   document.getElementById("shadeIntensity").addEventListener("input", updateShadeSwatches);
   updateShadeSwatches();
-  // Holiday-colour palette: same pattern as shading. Hidden #holidayColour
-  // input gets the selected colour name; labelStack reads it when stacking
-  // each day's holiday entry. Change event triggers a re-render.
-  const holidayPalette = document.getElementById("holidayColourPalette");
-  if (holidayPalette) {
-    for (const sw of holidayPalette.querySelectorAll(".label-colour-swatch")) {
-      sw.setAttribute("role", "radio");
-      sw.setAttribute("aria-checked", String(sw.classList.contains("active")));
-      sw.addEventListener("click", () => {
-        for (const other of holidayPalette.querySelectorAll(".label-colour-swatch")) {
-          other.classList.remove("active");
-          other.setAttribute("aria-checked", "false");
-        }
-        sw.classList.add("active");
-        sw.setAttribute("aria-checked", "true");
-        const hidden = document.getElementById("holidayColour");
-        hidden.value = sw.dataset.colour;
-        hidden.dispatchEvent(new Event("change", { bubbles: true }));
-      });
-    }
-  }
+  wirePalette("holidayColourPalette", "holidayColour", "colour");
   document.getElementById("recurEnd").addEventListener("change", updateQuickAddVisibility);
   updateQuickAddVisibility();
 
   // Teaching-week schedule panel + auto-fill on year change.
   document.getElementById("autoFillWeeksBtn").addEventListener("click", () => {
+    editedSchedules.delete(document.getElementById("year").value);
     autoFillTeachingDates();
     renderPreview();
   });
   document.getElementById("teachingWeeks").addEventListener("change", updateTeachingPanel);
-  // Year change → recompute the ATU default teaching-week dates AND
-  // re-render. Without the explicit renderPreview, the
-  // RENDER_TRIGGER_IDS listener fires *before* this one (it's wired
-  // earlier in DOMContentLoaded), draws the new year using the *old*
-  // year's stale s1Start/s2Start values, sees no matching Mondays for
-  // the new year, and shows no W1-W13 labels. The redundant second
-  // render here lands the fresh dates on screen.
-  document.getElementById("year").addEventListener("change", () => {
-    autoFillTeachingDates();
-    renderPreview();
+  // The preview can only show one page, so say what Print Year will print.
+  document.getElementById("month").addEventListener("change", (event) => {
+    if (event.target.value === "all") showToast("Print Year prints 12 pages, one for each month");
   });
+  // A new year needs its own teaching dates. The render queued below runs a
+  // frame later, so it always sees them.
+  document.getElementById("year").addEventListener("change", showTeachingDates);
+  for (const id of TEACHING_DATE_IDS) {
+    document.getElementById(id).addEventListener("change", rememberTeachingDates);
+  }
   document.getElementById("language").addEventListener("change", () => {
     applyLanguage();
     renderPreview();
   });
 
   // Re-render on any setting change.
-  for (const id of RENDER_TRIGGER_IDS) {
-    document.getElementById(id).addEventListener("input", renderPreview);
-    document.getElementById(id).addEventListener("change", renderPreview);
-  }
-
-  // Colour swatches in the toolbar — instant-click sync with the dropdown
-  // in the drawer's Colours panel.
-  const shadeSelect = document.getElementById("shadeColour");
-  const syncColorSwatches = () => {
-    for (const sw of document.querySelectorAll(".color-swatch")) {
-      sw.classList.toggle("active", sw.dataset.shade === shadeSelect.value);
-    }
+  // Browsers fire both `input` and `change` for one pick, so renders are
+  // merged into one per frame.
+  let renderQueued = false;
+  const queueRender = () => {
+    if (renderQueued) return;
+    renderQueued = true;
+    requestAnimationFrame(() => { renderQueued = false; renderPreview(); });
   };
-  for (const sw of document.querySelectorAll(".color-swatch")) {
-    sw.addEventListener("click", () => {
-      if (shadeSelect.value === sw.dataset.shade) return;
-      shadeSelect.value = sw.dataset.shade;
-      shadeSelect.dispatchEvent(new Event("change", { bubbles: true }));
-    });
+  for (const id of RENDER_TRIGGER_IDS) {
+    document.getElementById(id).addEventListener("input", queueRender);
+    document.getElementById(id).addEventListener("change", queueRender);
   }
-  shadeSelect.addEventListener("change", syncColorSwatches);
-  syncColorSwatches();
 
   refreshSavedList();
   refreshGroupList();
@@ -3207,6 +3390,8 @@ window.addEventListener("DOMContentLoaded", () => {
   // applySettings already calls renderPreview, so only render explicitly when
   // no shared payload was applied — avoids a visible flash of the defaults.
   if (!loadFromHashIfPresent()) renderPreview();
+  // A share link pasted into an already-open tab only changes the hash.
+  window.addEventListener("hashchange", loadFromHashIfPresent);
 
   // ?m=YYYY-MM and ?d=YYYY-MM-DD layer on top of the above so external
   // callers can deep-link straight to a month or day.

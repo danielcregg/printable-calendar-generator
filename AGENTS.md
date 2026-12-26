@@ -99,8 +99,8 @@ values. Positions use the top-left coordinate system of the canvas preview and j
 - Year stamp: `16 pt` regular, right-aligned to `w - margin`, baseline at `margin + 4 mm` (lifted ~4 mm above the month so it reads as a top-right corner tag instead of crowding the SUN weekday column below)
 - Grid line width: `0.7` mm, near-black (`#222`) rather than full black so the cell contents read first
 - Writing guide line style: `#cccccc` (a touch lighter than the grid line), dash pattern `2, 3`
-- Label font: black, about `12 pt` — holiday labels bold, custom-date labels bold italic; shrunk proportionally if a label is too wide for the column (same pattern as full weekday names). Each label's baseline sits ~2 mm above its slot's bottom line so descenders (g, p, y, …) clear the line below cleanly.
-- Teaching-week gutter: `13 mm` wide, with week labels (`W1`…) in `13 pt` bold
+- Label font: black, about `12 pt` — holiday labels bold, custom-date labels bold italic; cut to 32 characters ending in "…", then shrunk proportionally if a label is too wide for the column (same pattern as full weekday names). Each label's baseline sits ~2 mm above its slot's bottom line so descenders (g, p, y, …) clear the line below cleanly.
+- Teaching-week gutter: `13 mm` wide, with week labels (`W1`…) in `16 pt` bold
 - Adjacent-month day numbers: `22 pt` bold light grey (`#a8a8a8`), top-left of the leading/trailing cells
 - Adjacent-month abbreviation (`Jul`, `Sep`…): `14 pt` italic grey (`#999999`), top-right of the cell
 - Notes-area "Notes" tag: `10 pt` italic grey (`#999999`), top-left of the merged block
@@ -214,7 +214,8 @@ week rows `W1`–`W13` for an academic year. The numbering is computed automatic
 Break weeks are left blank so the count resumes correctly after them. The **Teaching
 week schedule** panel exposes four auto-filled but editable dates — each semester's
 Week 1 start and break start — for years whose schedule differs, plus a button to reset
-them to the automatic values.
+them to the automatic values. Edited dates are remembered per year (`editedSchedules`)
+until another calendar is loaded. A saved schedule is used only for its own year.
 
 ## Year-at-a-glance modes
 
@@ -235,10 +236,11 @@ Renderers live alongside `drawCalendar` / `drawPdfMonth`:
 - `yearOverviewLayout()` returns shared layout maths (A4 landscape, 4×3 grid)
   so the two paths can't drift.
 
-Mini-month cells show: month name (bold, 10–11 pt), MTWTFSS weekday header,
-weekend-column shading, day numbers in their grid positions. Holidays are
-coloured red. Custom-date labels are intentionally omitted because the
-per-day cell is only ~6 mm tall — even one label would overflow.
+Mini-month cells show: month name (12 pt bold), weekday initials in the chosen
+language, day numbers (11 pt) with 3 mm clear on each side of the month. The
+weekend shading follows the Shading options. Holidays are bold and red, or the
+chosen holiday colour if it isn't black. Custom-date labels are intentionally
+omitted because the per-day cell is only ~6 mm tall.
 
 `stepMonth` and `handlePreviewClick` early-return for `"all"` and the
 `"overview-landscape"` value — there's no single month to step in those modes,
@@ -384,22 +386,19 @@ Slot interactions:
 - **Empty slot** → "+ Add a reminder" inline hint; click opens a text
   input over the slot region; Enter appends a `YYYY-MM-DD | Label` line
   to the Custom dates textarea.
-- **One-off custom date** → click to edit in place; clearing the field
+- **One-off custom date** (plain or coloured) → click to edit in place; clearing the field
   and pressing Enter deletes the line.
 - **Holiday** → read-only with tooltip; uncheck "Irish holidays" in the
   toolbar to hide all of them.
-- **Recurring custom date** → click to override only this occurrence.
+- **Recurring custom date** (birthdays included) → click to override only this occurrence.
   `findRecurringSource` walks the textarea to locate the source rule,
   then `addExceptionToRecurrence` appends the date to the rule's
   `except` clause; if the user typed different text, a one-off override
   line is appended on the same date. The other occurrences of the
   recurrence are untouched.
 
-The colour swatches in the toolbar (`<button class="color-swatch">`) are a
-shortcut for the **Shading colour** dropdown that lives inside the Setup
-drawer. They sync both directions: clicking a swatch sets the dropdown
-and re-renders; opening the drawer and changing the dropdown updates which
-swatch shows the active ring.
+Keyboard: the preview takes focus; Enter opens the day editor and the arrow keys
+change month. Inside the editor, left/right move to the day before or after.
 
 ## Sharing
 
@@ -427,8 +426,8 @@ Three modes, each driven by a URL query param:
 
 - `?live=<writeId>` — **live**: both pull and push. Use when two or three people
   edit one calendar together.
-- `?publish=<writeId>` — **publish (owner)**: only pushes; never pulls. The owner
-  edits and updates whenever they like.
+- `?publish=<writeId>` — **publish (owner)**: pulls once when the link is reopened,
+  then only pushes. The owner edits and updates whenever they like.
 - `?view=<readId>` — **view (recipient)**: only pulls; never pushes. Recipients see
   the owner's latest version and a "Make my own copy" button to fork into a
   local-only working copy.
@@ -450,7 +449,14 @@ never by `currentPutId` itself.
 
 - Polling cadence: every 5 s.
 - Push debounce: 1.5 s after the last local change.
-- Conflict policy: last-write-wins by server timestamp. Fine for households where
+- **Nothing is written until the stored copy has been read** (`liveState.ready`).
+  Reopening a link starts from a blank page, and pushing that would wipe the
+  shared calendar for everyone. Keep this gate. A 404 never unlocks it.
+- A failed push is retried every 10 s, and a pending one is sent when the tab is hidden.
+- Changing only the year or month on screen is not sent, and after the first pull
+  each device stays on its own month.
+- Conflict policy: last-write-wins by the client's timestamp, always later than the
+  last one seen. Fine for households where
   two people rarely edit the same second; would need CRDTs if usage grew.
 
 Shared sessions are deliberately opt-in because they send user data to a third
@@ -471,6 +477,11 @@ and `?view=` (e.g. `?view=abc&d=2026-05-04`). Malformed values and out-of-range
 years (outside `MIN_YEAR..MAX_YEAR`) are silently ignored. Both params are
 stripped from the address bar via `history.replaceState` once applied;
 everything else in the query string is preserved.
+
+## Non-Western letters in the PDF
+
+jsPDF's built-in Helvetica only covers Western European letters. Labels with
+anything else (ř, ł, emoji) are drawn by `drawPdfLabelImage` as a 600 dpi picture.
 
 ## Testing checklist
 
